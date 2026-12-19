@@ -1,0 +1,82 @@
+# Job contract. Copy to jobs/<job-id>/contract.yaml and fill in before any
+# build. The builder and the evaluator both read this file; neither may change
+# it during a job (REQ-061).
+#
+# Tolerance defaults are proposals anchored to the nearest published figure,
+# not standards. See "Criteria, thresholds and the basis for each" in
+# reports/SketchUp survey to 3D automation.md. Values marked PLACEHOLDER have
+# no published anchor and must be set per project.
+
+contract_version: "0.1.0"
+job_id: "job-0001"
+
+survey:
+  file: "input/survey.dxf"
+  surveyor: ""                  # selects profiles/<surveyor>.yaml when present
+  tree_schedule: null           # optional CSV keyed by tree number
+  declared_accuracy_band: null  # RICS band letter if the surveyor states one
+  contour_interval_m: 0.25
+  vertical_datum: null
+  crs_epsg: null
+
+units: "m"                      # model units; SketchUp stores inches internally
+
+intake:
+  max_origin_distance_m: 1000   # PLACEHOLDER: no vendor threshold exists
+  accept_degraded_pdf: false
+
+classification:
+  layer_map: "layer-map.yaml"   # confirmed mapping for this job
+  max_unclassified_share: 0.05  # PLACEHOLDER
+
+defaults:                       # used only when the survey gives no dimension
+  building_height_m: 6.0        # PLACEHOLDER
+  wall_height_m: 1.8            # PLACEHOLDER
+  wall_thickness_m: 0.215       # PLACEHOLDER
+  fence_height_m: 1.8           # PLACEHOLDER
+  hedge_height_m: 1.5           # PLACEHOLDER
+  tree_height_m: 8.0            # PLACEHOLDER
+  tree_crown_diameter_m: 5.0    # PLACEHOLDER
+  tree_representation: "2d-face-camera"   # or "3d-low-poly"
+
+tolerances:
+  horizontal_m: 0.001           # geometry is copied, not estimated
+  terrain_fit_m: 0.001          # at levels used in the build, undecimated
+  terrain_decimation_m: 0.10    # twice the height band; band F soft detail
+  terrain_rmse_m: 0.083         # one third of the contour interval
+  terrain_max_error_m: 0.125    # one half of the contour interval
+  grounding_stitched_m: 0.001
+  grounding_placed_m: 0.010     # design value, no published anchor
+  planarity_m: 0.01             # val3dity default
+  normals_deg: 20               # val3dity default
+
+validation:
+  holdout_fraction: 0.2         # share of spot levels withheld from the build
+  holdout_seed: 1
+  min_checkpoints_for_claim: 30 # below this, accuracy is reported as indicative
+
+budgets:                        # PLACEHOLDER: set for the target renderer
+  max_faces: 500000
+  max_edges: 800000
+  max_component_instances: 5000
+  max_materials: 50
+  max_tree_definitions: 6
+
+tags:                           # fixed tag list (REQ-051)
+  - "Terrain"
+  - "Buildings"
+  - "Walls"
+  - "Fences"
+  - "Hedges"
+  - "Trees"
+  - "Roads"
+  - "Paving"
+  - "Water"
+  - "Boundaries"
+  - "Services"
+
+context_entities: []            # model entities allowed without a source
+
+process:
+  max_rounds: 3
+  majors_block: false           # true makes major findings block a PASS

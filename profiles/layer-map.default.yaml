@@ -1,0 +1,96 @@
+# Starter layer-map profile. The builder proposes a mapping from these rules,
+# the user confirms it once, and the confirmed copy is saved as
+# profiles/<surveyor>.yaml so repeat jobs need no confirmation (REQ-011).
+#
+# Rules are tried in order; the first match wins. Layer names are compared
+# upper-cased with spaces and underscores normalised to "-". Keyword rules
+# match as substrings, so keep keywords long enough not to collide.
+#
+# The exact names come from the US National CAD Standard survey layer list
+# (v3.1 text; later versions were not checked). The keyword rules are a
+# starting point and have not been run against real surveyors' drawings:
+# every firm customises its own layer table, so expect to extend this.
+
+profile_version: "0.1.0"
+surveyor: "default"
+
+classes:
+  # class            -> role in the model
+  contour_major:      terrain input
+  contour_minor:      terrain input
+  spot_level:         terrain input
+  breakline:          terrain input
+  building:           3D solid
+  wall:               3D solid
+  retaining_wall:     3D solid plus paired terrain breaklines
+  fence:              3D grouped object
+  hedge:              3D grouped object
+  tree:               component instance
+  road:               terrain-following surface
+  kerb:               terrain-following surface and breakline
+  paving:             terrain-following surface
+  water:              horizontal surface
+  boundary:           tagged linework only
+  service:            tagged marker only
+  ignore:             not modelled (title block, RPA, dimensions, grid)
+
+rules:
+  # 1. Exact standard names
+  - {match: exact, layers: [V-TOPO-MAJR, C-TOPO-MAJR], class: contour_major}
+  - {match: exact, layers: [V-TOPO-MINR, C-TOPO-MINR, C-TOPO-DEPR], class: contour_minor}
+  - {match: exact, layers: [V-TOPO-SPOT, C-TOPO-SPOT, V-NODE-GRND, V-NODE-EASP], class: spot_level}
+  - {match: exact, layers: [V-BLDG, V-BLDG-OTLN, V-NODE-BLDG], class: building}
+  - {match: exact, layers: [V-SITE-RTWL, C-WALL-RTWL], class: retaining_wall}
+  - {match: exact, layers: [C-WALL], class: wall}
+  - {match: exact, layers: [V-SITE-FENC, C-FENC, L-SITE-FENC], class: fence}
+  - {match: exact, layers: [V-NODE-TREE, L-PLNT-TREE], class: tree}
+  - {match: exact, layers: [V-ROAD-CURB, C-ROAD-CURB, V-PRKG-CURB, V-DRIV-CURB], class: kerb}
+  - {match: exact, layers: [V-ROAD-ASPH, V-ROAD-CONC, V-ROAD-GRVL], class: road}
+  - {match: exact, layers: [V-SWLK, V-PRKG], class: paving}
+  - {match: exact, layers: [V-SITE-EWAT, V-TOPO-EWAT, V-RIVR-EDGE, C-POND-EDGE], class: water}
+  - {match: exact, layers: [V-PROP-LINE, V-PROP-SBCK], class: boundary}
+
+  # 2. Prefix patterns for the same standard and common agency variants
+  - {match: prefix, layers: [V-BRKL-], class: breakline}
+  - {match: prefix, layers: [V-FENC-, C-FENC-, L-SITE-FENC-], class: fence}
+  - {match: prefix, layers: [V-CURB-, C-ROAD-CURB-], class: kerb}
+  - {match: prefix, layers: [V-PVMT-, L-SITE-PVMT-, V-SWLK-], class: paving}
+  - {match: prefix, layers: [V-BNDY-, V-ESMT-], class: boundary}
+  - {match: prefix, layers: [V-SSWR-, V-STRM-, V-WATR-, V-POWR-], class: service}
+
+  # 3. Keywords for house-style layer names (order matters: specific first)
+  - {match: keyword, any: [RPA, ROOT-PROT], class: ignore}
+  - {match: keyword, any: [RETAIN, RTWL], class: retaining_wall}
+  - {match: keyword, any: [CONTOUR-MAJ, MAJOR-CONT, INDEX-CONT, CONT-INDEX], class: contour_major}
+  - {match: keyword, any: [CONTOUR, CONT-MIN, CNTR-MIN], class: contour_minor}
+  - {match: keyword, any: [SPOT, LEVEL, LVL, ELEV], class: spot_level}
+  - {match: keyword, any: [BREAKLINE, TOP-BANK, BOT-BANK, TOE], class: breakline}
+  - {match: keyword, any: [BUILD, BLDG, HOUSE, GARAGE, SHED], class: building}
+  - {match: keyword, any: [WALL], class: wall}
+  - {match: keyword, any: [FENCE, FENC, RAILING, GATE], class: fence}
+  - {match: keyword, any: [HEDGE], class: hedge}
+  - {match: keyword, any: [TREE, CANOPY, TRUNK], class: tree}
+  - {match: keyword, any: [KERB, CURB, CHANNEL], class: kerb}
+  - {match: keyword, any: [ROAD, CARRIAGEWAY, TARMAC, ASPHALT], class: road}
+  - {match: keyword, any: [PAV, PATH, FOOTWAY, SIDEWALK, DRIVE, PATIO], class: paving}
+  - {match: keyword, any: [WATER, POND, STREAM, RIVER, DITCH], class: water}
+  - {match: keyword, any: [BOUNDARY, BNDY, PROPERTY, LEGAL], class: boundary}
+  - {match: keyword, any: [MANHOLE, DRAIN, GULLY, SERVICE, UTILITY, LAMP], class: service}
+  - {match: keyword, any: [TITLE, BORDER, GRID, DIM, NORTH, LEGEND, VIEWPORT], class: ignore}
+
+# Block names override layer rules when they match.
+block_rules:
+  - {match: keyword, any: [TREE, CONIF, DECID], class: tree}
+  - {match: keyword, any: [LEVEL, SPOT, LVL], class: spot_level}
+  - {match: keyword, any: [MANHOLE, GULLY], class: service}
+
+# Used only when a layer carries mixed content (for example line-weight
+# layering). Each heuristic records itself as the rule that matched and
+# assigns a confidence below 1, so the mapping is shown for confirmation.
+geometric_heuristics:
+  - {when: "closed polyline, area >= 10 m2, right-angled corners", class: building, confidence: 0.6}
+  - {when: "circle or block insert with numeric text within 1 m", class: spot_level, confidence: 0.6}
+  - {when: "circle with radius 0.1-1.0 m inside a larger circle", class: tree, confidence: 0.5}
+
+# Anything that matches nothing goes to `unclassified` and is reported
+# (REQ-012). It is never dropped silently.
