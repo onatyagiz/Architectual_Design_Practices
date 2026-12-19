@@ -124,6 +124,11 @@
             "build",
             "check"
           ]
+        },
+        "line_level_reach_m": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "A level marker this close to a line marks the line's level there (REQ-028). Optional."
         }
       }
     },
@@ -313,6 +318,11 @@
           "exclusiveMinimum": 0,
           "maximum": 1,
           "description": "Share of contour comparison points within half the contour interval (REQ-026). Optional."
+        },
+        "flat_gradient": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "A terrain triangle is flat when its slope is below this (REQ-022). Optional."
         }
       }
     },
@@ -504,6 +514,14 @@
           "description": "A terrain triangle with a longer side has no levels under it (REQ-027)."
         }
       }
+    },
+    "stage": {
+      "type": "integer",
+      "enum": [
+        1,
+        2
+      ],
+      "description": "Delivery stage of the job. Optional: a contract without it is stage 1 unless a SketchUp model exists."
     }
   }
 }

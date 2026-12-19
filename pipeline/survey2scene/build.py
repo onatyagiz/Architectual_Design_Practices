@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from dataclasses import replace
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -119,6 +120,10 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
     log["job_id"] = contract["job_id"]
     tol = contract["tolerances"]
     survey_cfg = contract["survey"]
+    # what the contract sets, the build uses; a contract written before it had these fields leaves them to
+    # the parameters
+    params = replace(params, flat_gradient=tol.get("flat_gradient", params.flat_gradient),
+                     line_level_snap_m=survey_cfg.get("line_level_reach_m", params.line_level_snap_m))
 
     # ---- intake ---------------------------------------------------------
     survey = read_survey(job_dir / survey_cfg["file"], survey_cfg.get("drawing_units"), tol["curve_chord_m"],

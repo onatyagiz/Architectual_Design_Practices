@@ -142,6 +142,22 @@ def test_the_contract_sets_the_limit_and_an_older_contract_leaves_it_to_the_para
     assert len(narrow.scene()["terrain"]["triangles"]) < len(wide.scene()["terrain"]["triangles"])
 
 
+def test_the_contract_sets_what_is_flat_and_how_far_a_level_reaches_a_line(make_job):
+    def terrain(name, **contract):
+        job = make_job(name, contract=contract)
+        assert job.build("delivery", 1) == 0
+        return next(s for s in job.log()["stages"] if s["stage"] == "terrain")
+
+    plain = terrain("plain")
+    # a level marker has to be this close to a line to give the line its level
+    far = terrain("far", **{"survey.line_level_reach_m": 3.0})
+    assert far["lines_fixed_by_surveyed_levels"] > plain["lines_fixed_by_surveyed_levels"]
+    # with every slope counted as flat, the flat triangles are no longer none
+    steep = terrain("steep", **{"tolerances.flat_gradient": 10})
+    flat = lambda t: t["flat_triangles_not_repaired"] + t["level_area_triangles"]   # noqa: E731
+    assert flat(plain) == 0 and flat(steep) > 0
+
+
 def test_no_flat_triangles_outside_level_areas(built):
     _job, scene, log = built
     v = np.array(scene["terrain"]["vertices"])
@@ -407,6 +423,80 @@ def test_a_level_that_a_label_names_as_something_else_is_left_out_without_asking
 def test_a_clean_survey_raises_no_questions(built):
     _job, _scene, log = built
     assert log["survey_review"] == {"decided": [], "questions": []}
+
+
+COLLADA = "{http://www.collada.org/2005/11/COLLADASchema}"
+
+
+def read_dae(path):
+    """The groups of a COLLADA file: name -> (positions, {material name: triangles}, line segments)."""
+    from xml.etree import ElementTree
+
+    root = ElementTree.parse(path).getroot()
+    names = {m.get("id"): m.get("name") for m in root.iter(COLLADA + "material")}
+    groups = {}
+    for geometry in root.iter(COLLADA + "geometry"):
+        numbers = [float(v) for v in geometry.find(f".//{COLLADA}float_array").text.split()]
+        positions = [tuple(numbers[i:i + 3]) for i in range(0, len(numbers), 3)]
+        triangles = {}
+        for t in geometry.iter(COLLADA + "triangles"):
+            ids = [int(v) for v in (t.find(COLLADA + "p").text or "").split()]
+            assert len(ids) == 3 * int(t.get("count"))
+            triangles[names[t.get("material")]] = [tuple(ids[i:i + 3]) for i in range(0, len(ids), 3)]
+        lines = []
+        for t in geometry.iter(COLLADA + "lines"):
+            ids = [int(v) for v in t.find(COLLADA + "p").text.split()]
+            assert len(ids) == 2 * int(t.get("count"))
+            lines += [tuple(ids[i:i + 2]) for i in range(0, len(ids), 2)]
+        assert all(0 <= i < len(positions) for tri in triangles.values() for t in tri for i in t)
+        assert all(0 <= i < len(positions) for seg in lines for i in seg)
+        groups[geometry.get("name")] = (positions, triangles, lines)
+    return root, groups
+
+
+def test_the_scene_is_written_as_a_model_sketchup_imports(make_job):
+    import ezdxf
+    from survey2scene.cli import main
+
+    job = make_job(gap=(40, 16, 64, 40), contract={"survey.contours_use": "check"})
+    assert job.build("delivery", 1) == 0
+    assert main(["export-dae", "--job", str(job.path), "--round", "1"]) == 0
+    assert main_export(job) == 0
+    scene = job.scene()
+    path = job.path / "round-1" / "build" / "model.dae"
+    root, groups = read_dae(path)
+
+    # metres, z up, and one node in the scene for each group
+    asset = root.find(COLLADA + "asset")
+    assert asset.find(COLLADA + "unit").get("meter") == "1" and asset.find(COLLADA + "up_axis").text == "Z_UP"
+    assert sorted(n.get("name") for n in root.iter(COLLADA + "node")) == sorted(groups)
+
+    # the terrain is one group and one connected surface: the scene's own vertices and triangles
+    positions, triangles, lines = groups["3D-TERRAIN"]
+    assert len(positions) == len(scene["terrain"]["vertices"]) and not lines
+    marked = len(scene["terrain"]["interpolated_triangles"])
+    assert marked and len(triangles["3D-TERRAIN-INTERPOLATED"]) == marked
+    assert len(triangles["3D-TERRAIN"]) + marked == len(scene["terrain"]["triangles"])
+    for a, b, c in triangles["3D-TERRAIN"][:200]:       # faces look up
+        (x0, y0, _), (x1, y1, _), (x2, y2, _) = positions[a], positions[b], positions[c]
+        assert (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0) > 0
+
+    # the model is in the scene's own coordinates, at the origin, not in survey coordinates
+    assert max(abs(v) for p in positions for v in p[:2]) < 200
+
+    # it holds what the 3D drawing holds, group for layer
+    drawing = ezdxf.readfile(job.path / "round-1" / "build" / "model.dxf").modelspace()
+    layers = {e.dxf.layer for e in drawing}
+    assert set(groups) == {"3D-TERRAIN" if layer.startswith("3D-TERRAIN") else layer for layer in layers}
+    wall_faces = sum(1 for e in drawing if e.dxftype() == "3DFACE" and e.dxf.layer == "3D-WALL-ASSUMED-HEIGHT")
+    assert sum(len(t) for t in groups["3D-WALL-ASSUMED-HEIGHT"][1].values()) == 2 * wall_faces   # two triangles a face
+    points = sum(1 for e in drawing if e.dxftype() == "POINT" and e.dxf.layer == "3D-TREE")
+    assert points and len(groups["3D-TREE"][2]) == 2 * points        # a surveyed point is a small cross
+
+    # the same scene gives the same file
+    first = path.read_bytes()
+    assert main(["export-dae", "--job", str(job.path), "--round", "1"]) == 0
+    assert path.read_bytes() == first
 
 
 def test_millimetre_drawing_gives_the_same_scene(make_job):

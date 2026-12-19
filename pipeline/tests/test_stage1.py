@@ -190,7 +190,7 @@ def test_the_3d_drawing_is_in_survey_units_and_coordinates(make_job):
     assert doc.header["$INSUNITS"] == 4 and len(doc.audit().errors) == 0
     assert len(msp.query('3DFACE[layer=="3D-TERRAIN"]')) == len(scene["terrain"]["triangles"])
     layers = {e.dxf.layer for e in msp}
-    assert {"3D-FENCE", "3D-WALL-ASSUMED-HEIGHT", "3D-BUILDING-OUTLINE", "3D-BUILDING-GROUND",
+    assert {"3D-FENCE", "3D-WALL-ASSUMED-HEIGHT", "3D-RETAINING-WALL-ASSUMED-HEIGHT", "3D-BUILDING-OUTLINE", "3D-BUILDING-GROUND",
             "3D-PAVING", "3D-DRAPED-DRAIN-RUN", "3D-TOP-LEVELS"} <= layers
     assert "3D-BUILDING" not in layers
     # millimetres in plan and in height, at the survey's own coordinates

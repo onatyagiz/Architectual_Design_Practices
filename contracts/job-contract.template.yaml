@@ -7,8 +7,9 @@
 # reports/SketchUp survey to 3D automation.md. Values marked PLACEHOLDER have
 # no published anchor and must be set per project.
 
-contract_version: "0.4.0"
+contract_version: "0.5.0"
 job_id: "job-0001"
+stage: 1                        # 1: a 3D drawing for ZWCAD or AutoCAD. 2: a SketchUp model
 
 survey:
   file: "input/survey.dxf"
@@ -20,6 +21,8 @@ survey:
                                 # standard: plan in mm, written values in m. With
                                 # null, a drawing that is not in metres stops the build
   contour_interval_m: 0.25
+  line_level_reach_m: 0.1       # a level marker this close to a line gives the line its
+                                # level there; design value, no published anchor
   contours_use: "build"         # build: contours shape the terrain (sparse spot levels)
                                 # check: built from spot levels, compared with the contours
   vertical_datum: null
@@ -70,6 +73,8 @@ tolerances:
   solid_overlap_m: 0.001        # interpenetration deeper than this is a clash
   curve_chord_m: 0.01           # max sag when arcs and circles are segmented;
                                 # design value, no published anchor
+  flat_gradient: 0.001          # a terrain triangle is flat when its slope (rise over
+                                # run) is below this; design value, no published anchor
   contour_check_min_share: 0.90 # PLACEHOLDER: with contours_use "check", the share
                                 # of comparison points where the terrain is within
                                 # half the contour interval of the contour's level

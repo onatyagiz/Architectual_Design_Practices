@@ -28,6 +28,7 @@ def test_run_from_drawing_to_delivery(tmp_path, capsys):
     assert main(["confirm-map", "--job", str(job), "--assign", "MISC-STUFF=ignore", "--no-profile"]) == 0
     assert main(args) == 0
     assert (job / "round-1/build/model.dxf").is_file()
+    assert (job / "round-1/build/model.dae").is_file()
 
 
 def test_run_select_survey(tmp_path):

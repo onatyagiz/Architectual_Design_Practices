@@ -8,6 +8,7 @@
   survey2scene confirm-map --job DIR       record the user's confirmation
   survey2scene build --job DIR --round N --kind validation|delivery
   survey2scene export-dxf --job DIR --round N   write the scene as a 3D drawing
+  survey2scene export-dae --job DIR --round N   write the scene as a model SketchUp imports
 
 Exit status: 0 done, 2 stopped and a person has to act, 1 error.
 """
@@ -251,7 +252,7 @@ def cmd_run(args) -> int:
 
     rounds = (int(p.name[6:]) for p in job.glob("round-*") if p.is_dir() and p.name[6:].isdigit())
     args.round = max(rounds, default=0) + 1
-    return cmd_build(args) or cmd_export_dxf(args)
+    return cmd_build(args) or cmd_export_dxf(args) or cmd_export_dae(args)
 
 
 def cmd_build(args) -> int:
@@ -288,6 +289,24 @@ def cmd_export_dxf(args) -> int:
     print(f"3D drawing written: {report['file']} (units: {report['units']})")
     for layer, count in report["entities_per_layer"].items():
         print(f"  {layer:34} {count:6}")
+    return 0
+
+
+def cmd_export_dae(args) -> int:
+    from .export_dae import export
+
+    build = Path(args.job) / f"round-{args.round}" / "build"
+    scene = build / "scene.json"
+    if not scene.exists():
+        print(f"{scene} does not exist; run build first.", file=sys.stderr)
+        return 1
+    out = getattr(args, "out", None) if args.command == "export-dae" else None
+    report = export(scene, Path(out) if out else build / "model.dae")
+    x, y, z = report["origin_offset"]
+    print(f"SketchUp model written: {report['file']} (units: m; import with File > Import, COLLADA)")
+    print(f"  model coordinates are survey coordinates less ({x:g}, {y:g}, {z:g})")
+    for name, n in report["groups"].items():
+        print(f"  {name:34} {n['faces']:6} faces {n['lines']:6} lines")
     return 0
 
 
@@ -347,6 +366,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--units", choices=["m", "mm", "cm", "ft", "in"], help="default: the survey's drawing units")
     p.add_argument("--out", help="output file (default: round-N/build/model.dxf)")
     p.set_defaults(func=cmd_export_dxf)
+
+    p = sub.add_parser("export-dae", help="write a built scene as a COLLADA model that SketchUp imports")
+    p.add_argument("--job", required=True)
+    p.add_argument("--round", type=int, required=True)
+    p.add_argument("--out", help="output file (default: round-N/build/model.dae)")
+    p.set_defaults(func=cmd_export_dae)
 
     args = parser.parse_args(argv)
     try:
