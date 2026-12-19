@@ -15,12 +15,20 @@ import yaml
 
 from .intake import Entity, Survey, ring
 
-TERRAIN_CLASSES = {"contour_major", "contour_minor", "spot_level", "breakline"}
+# spot_level: ground levels, which shape the terrain. top_level: levels on top
+# of a feature (a wall coping), which never do.
+TERRAIN_CLASSES = {"contour_major", "contour_minor", "spot_level", "top_level", "breakline"}
+# draped: not modelled; its points and lines are laid on the finished terrain.
 FEATURE_CLASSES = {
     "building", "wall", "retaining_wall", "fence", "hedge", "tree",
     "road", "kerb", "paving", "water", "boundary", "service",
+    "step", "bank", "draped",
 }
-KNOWN_CLASSES = TERRAIN_CLASSES | FEATURE_CLASSES | {"ignore"}
+# note: annotation, never modelled; heights written on it are read.
+# level_layer: a layer of levels whose role nobody has chosen yet. A name that
+# says "levels" does not say whether they are ground levels, so a build stops
+# until each such layer is made spot_level, top_level or ignore.
+KNOWN_CLASSES = TERRAIN_CLASSES | FEATURE_CLASSES | {"ignore", "note", "level_layer"}
 
 
 def normalise(name: str) -> str:
@@ -155,11 +163,15 @@ def propose(survey: Survey, profile: LayerMap, surveyor: str, profile_path: str)
 
 
 def assign(data: dict, assignments: dict[str, str]) -> dict:
-    """Put exact rules for the named layers ahead of every other rule."""
-    unknown = sorted(set(assignments.values()) - KNOWN_CLASSES)
+    """Put exact rules for the named layers ahead of every other rule. A name
+    is also matched against block names, because a block rule is tried before
+    a layer rule and would otherwise keep its hold on the layer's blocks."""
+    unknown = sorted(set(assignments.values()) - (KNOWN_CLASSES - {"level_layer"}))
     if unknown:
         raise ValueError(f"unknown classes: {', '.join(unknown)}")
     extra = [{"match": "exact", "layers": [layer], "class": cls} for layer, cls in assignments.items()]
+    blocks = [{"match": "exact", "names": [name], "class": cls} for name, cls in assignments.items()]
     data = dict(data)
     data["rules"] = extra + list(data.get("rules", []))
+    data["block_rules"] = blocks + list(data.get("block_rules", []))
     return data

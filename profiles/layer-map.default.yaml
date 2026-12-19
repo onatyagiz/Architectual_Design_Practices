@@ -1,6 +1,7 @@
-# Starter layer-map profile. The builder proposes a mapping from these rules,
-# the user confirms it once, and the confirmed copy is saved as
-# profiles/<surveyor>.yaml so repeat jobs need no confirmation (REQ-011).
+# Starter layer-map profile. The builder proposes a mapping from these rules
+# and the user confirms it for every survey. A confirmed copy is saved as
+# profiles/<surveyor>.yaml and pre-fills the next proposal from that surveyor;
+# it never stands in for the confirmation.
 #
 # Rules are tried in order; the first match wins. Layer names are compared
 # upper-cased with spaces and underscores normalised to "-". Keyword rules
@@ -18,9 +19,11 @@ classes:
   # class            -> role in the model
   contour_major:      terrain input
   contour_minor:      terrain input
-  spot_level:         terrain input
+  spot_level:         terrain input (ground levels)
+  top_level:          level on top of a feature, such as a wall coping; never terrain
+  level_layer:        levels whose role is not chosen yet; the build stops until it is
   breakline:          terrain input
-  building:           3D solid
+  building:           outline fixed in the terrain, flat ground inside, no solid
   wall:               3D solid
   retaining_wall:     3D solid plus paired terrain breaklines
   fence:              3D grouped object
@@ -32,6 +35,10 @@ classes:
   water:              horizontal surface
   boundary:           tagged linework only
   service:            tagged marker only
+  step:               fixed line in the terrain at its surveyed levels
+  bank:               fixed line in the terrain at its surveyed levels
+  draped:             not modelled; points and lines laid on the terrain
+  note:               annotation, not modelled; heights written on it are read
   ignore:             not modelled (title block, RPA, dimensions, grid)
 
 rules:
@@ -63,12 +70,16 @@ rules:
   - {match: keyword, any: [RETAIN, RTWL], class: retaining_wall}
   - {match: keyword, any: [CONTOUR-MAJ, MAJOR-CONT, INDEX-CONT, CONT-INDEX], class: contour_major}
   - {match: keyword, any: [CONTOUR, CONT-MIN, CNTR-MIN], class: contour_minor}
-  - {match: keyword, any: [SPOT, LEVEL, LVL, ELEV], class: spot_level}
+  # A name that says "levels" does not say whether they are ground levels:
+  # the role of such a layer is chosen at the confirmation.
+  - {match: keyword, any: [SPOT], class: spot_level}
+  - {match: keyword, any: [LEVEL, LVL, ELEV], class: level_layer}
   - {match: keyword, any: [BREAKLINE, TOP-BANK, BOT-BANK, TOE], class: breakline}
   - {match: keyword, any: [BUILD, BLDG, HOUSE, GARAGE, SHED], class: building}
   - {match: keyword, any: [WALL], class: wall}
   - {match: keyword, any: [FENCE, FENC, RAILING, GATE], class: fence}
   - {match: keyword, any: [HEDGE], class: hedge}
+  - {match: keyword, any: [STREET-FURN, STREETFURN, FURNITURE], class: ignore}   # STREET contains TREE
   - {match: keyword, any: [TREE, CANOPY, TRUNK], class: tree}
   - {match: keyword, any: [KERB, CURB, CHANNEL], class: kerb}
   - {match: keyword, any: [ROAD, CARRIAGEWAY, TARMAC, ASPHALT], class: road}
@@ -77,6 +88,9 @@ rules:
   - {match: keyword, any: [BOUNDARY, BNDY, PROPERTY, LEGAL], class: boundary}
   - {match: keyword, any: [MANHOLE, DRAIN, GULLY, SERVICE, UTILITY, LAMP], class: service}
   - {match: keyword, any: [TITLE, BORDER, GRID, DIM, NORTH, LEGEND, VIEWPORT], class: ignore}
+  - {match: keyword, any: [STEP, STAIR], class: step}
+  - {match: keyword, any: [BANK], class: bank}
+  - {match: keyword, any: [TEXT, ANNOT, LABEL], class: note}
 
 # Block names override layer rules when they match.
 block_rules:

@@ -2,11 +2,16 @@
 
 Coordinates leave this module in metres, in the survey frame. An INSERT is
 one entity; geometry inside block definitions is not read.
+
+A drawing has two units. Geometry is in the drawing units. Numbers written as
+text or block attributes (levels, heights in notes) are in the written units,
+which a survey drawn in millimetres usually gives in metres.
 """
 
 from __future__ import annotations
 
 import hashlib
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -21,6 +26,7 @@ INSUNITS = {1: "in", 2: "ft", 4: "mm", 5: "cm", 6: "m"}
 CURVE_TYPES = {"LWPOLYLINE", "POLYLINE", "LINE", "CIRCLE", "ARC", "ELLIPSE", "SPLINE"}
 MARKER_TYPES = {"POINT", "INSERT"}
 TEXT_TYPES = {"TEXT", "MTEXT"}
+TEXT_ASPECT = 1.15
 
 Point = tuple[float, float, float]
 
@@ -38,6 +44,9 @@ class Entity:
     elevation: float | None = None  # elevation property of a 2D polyline, metres
     radius: float | None = None     # circles, metres
     const_width: float | None = None
+    # plan positions a text may be attached by: its insertion point and, when it
+    # is not left-aligned, its alignment point
+    anchors: list[tuple[float, float]] = field(default_factory=list)
     # filled in by classification
     cls: str = "unresolved"
     rule: str = ""
@@ -55,6 +64,8 @@ class Survey:
     drawing_units: str
     factor: float
     entities: list[Entity]
+    written_units: str = "m"
+    written_factor: float = 1.0   # metres per written unit
 
 
 def sha256_file(path: Path) -> str:
@@ -105,6 +116,22 @@ def _drawing_units(doc, contract_units: str | None) -> str:
     return units
 
 
+def _written_units(drawing_units: str, contract_units: str | None) -> str:
+    """Units of numbers written in the drawing. Unstated, they are taken to be
+    metres only in a drawing that is itself in metres."""
+    if contract_units:
+        return contract_units
+    if drawing_units == "m":
+        return "m"
+    raise StopBuild(
+        "intake",
+        f"the drawing is in {drawing_units} and the contract does not say what unit its written "
+        "levels and heights are in",
+        "Set survey.written_units in the contract (m, mm, cm, ft or in). A survey drawn in "
+        "millimetres usually writes its levels in metres.",
+    )
+
+
 def _flatten(e, sag: float) -> tuple[list[tuple[float, float, float]], bool]:
     p = ezpath.make_path(e)
     pts = [(v.x, v.y, v.z) for v in p.flattening(sag)]
@@ -115,11 +142,21 @@ def _flatten(e, sag: float) -> tuple[list[tuple[float, float, float]], bool]:
     return pts, closed
 
 
-def read_survey(path: Path, contract_units: str | None, chord_m: float) -> Survey:
-    """Read every model-space entity. `chord_m` bounds the sag of flattened curves."""
+def read_survey(path: Path, contract_units: str | None, chord_m: float,
+                written_units: str | None = None, strict_written: bool = True) -> Survey:
+    """Read every model-space entity. `chord_m` bounds the sag of flattened curves.
+
+    With `strict_written` off, unstated written units fall back to the drawing
+    units instead of stopping; that is for looking at a file, not for a build."""
     doc = _open(path)
     units = _drawing_units(doc, contract_units)
     f = UNIT_FACTORS[units]
+    try:
+        w_units = _written_units(units, written_units)
+    except StopBuild:
+        if strict_written:
+            raise
+        w_units = units
     sag = chord_m / f
     entities: list[Entity] = []
 
@@ -169,15 +206,28 @@ def read_survey(path: Path, contract_units: str | None, chord_m: float) -> Surve
                 p = e.dxf.insert
                 ent.points = scaled([(p.x, p.y, p.z)])
                 ent.text = e.dxf.text.strip()
+                # A level is written starting at its point, ending at it, or across it,
+                # so a text can be attached anywhere along its baseline. Its length is
+                # estimated from the character count; TEXT_ASPECT is a typical width of
+                # one character in text heights.
+                run = len(ent.text) * float(e.dxf.height) * float(e.dxf.get("width", 1.0)) * TEXT_ASPECT
+                angle = math.radians(float(e.dxf.get("rotation", 0.0)))
+                ent.anchors = [((p.x + t * run * math.cos(angle)) * f, (p.y + t * run * math.sin(angle)) * f)
+                               for t in (0.0, 0.25, 0.5, 0.75, 1.0)]
+                if (e.dxf.get("halign", 0) or e.dxf.get("valign", 0)) and e.dxf.hasattr("align_point"):
+                    a = e.dxf.align_point
+                    ent.anchors.append((a.x * f, a.y * f))
             elif kind == "MTEXT":
                 p = e.dxf.insert
                 ent.points = scaled([(p.x, p.y, p.z)])
                 ent.text = e.plain_text().strip()
+                ent.anchors = [(p.x * f, p.y * f)]
         except Exception:  # a malformed entity is kept and reported as unusable
             ent.points = []
         entities.append(ent)
 
-    return Survey(path=path, sha256=sha256_file(path), drawing_units=units, factor=f, entities=entities)
+    return Survey(path=path, sha256=sha256_file(path), drawing_units=units, factor=f, entities=entities,
+                  written_units=w_units, written_factor=UNIT_FACTORS[w_units])
 
 
 def ring(ent: Entity) -> list[Point]:
