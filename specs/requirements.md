@@ -1,6 +1,6 @@
 # Requirements: 2D survey to 3D SketchUp site model
 
-Version: 0.1.0
+Version: 0.2.0
 
 This file is the single source of requirements. The builder works to it, and
 `specs/evaluator-spec.md` is derived from it by the `evaluator-spec-writer`
@@ -33,9 +33,11 @@ rendering, and raster (scanned) drawings as automated input.
 
 - **REQ-001** The pipeline shall accept DXF (R12 to R2018) as its primary
   input and shall convert DWG to DXF before parsing.
-- **REQ-002** When a survey is ingested, the pipeline shall detect and record
-  the drawing units, the vertical datum if stated, and the elevation encoding
-  (3D geometry, elevation property, block attribute, or text beside a point).
+- **REQ-002** When a survey is ingested, the pipeline shall record in the
+  scene file the drawing units (from `contract:survey.drawing_units` when set,
+  otherwise from the file header), the vertical datum if stated, and the
+  elevation encoding (3D geometry, elevation property, block attribute, or
+  text beside a point).
 - **REQ-003** If no recoverable elevation exists for terrain, then the
   pipeline shall stop before modelling and report what the surveyor needs to
   re-export.
@@ -70,7 +72,11 @@ rendering, and raster (scanned) drawings as automated input.
   at one elevation) outside areas the survey declares level.
 - **REQ-023** When a validation build withholds spot levels, the terrain shall
   reproduce the withheld levels within `contract:tolerances.terrain_rmse_m`
-  (RMSE) and `contract:tolerances.terrain_max_error_m` (maximum).
+  (RMSE) and `contract:tolerances.terrain_max_error_m` (maximum). Where fewer
+  than `contract:validation.min_checkpoints_for_claim` levels are withheld,
+  the same comparison shall still decide the result, and the result shall be
+  reported as indicative with its sample size and without any claim of
+  compliance with an accuracy standard.
 - **REQ-024** Where the terrain is decimated to meet a budget, the decimated
   mesh shall stay within `contract:tolerances.terrain_decimation_m` of the
   undecimated mesh at every source level.
@@ -110,17 +116,20 @@ rendering, and raster (scanned) drawings as automated input.
 ## Integration
 
 - **REQ-040** No object shall float above or sink into the terrain by more
-  than `contract:tolerances.grounding_stitched_m` (objects that share terrain
-  vertices) or `contract:tolerances.grounding_placed_m` (placed instances).
+  than `contract:tolerances.grounding_stitched_m` for stitched classes
+  (building, wall, retaining wall, road, kerb, paving, which share terrain
+  vertices) or `contract:tolerances.grounding_placed_m` for placed classes
+  (tree, fence, hedge, service).
 - **REQ-041** No two solids shall intersect or duplicate each other.
 
 ## Model structure
 
 - **REQ-050** Every feature shall be one named group or component instance,
   and the model root shall hold no loose edges or faces.
-- **REQ-051** Every entity shall carry the tag for its feature class from the
-  fixed tag list in the contract, and the model shall hold no purgeable tags,
-  materials or definitions.
+- **REQ-051** Every feature group or component instance shall carry the tag
+  that `contract:class_tags` gives for its feature class, and the model shall
+  hold no tags outside `contract:tags` and no purgeable tags, materials or
+  definitions.
 - **REQ-052** Every feature shall carry an attribute dictionary named
   `survey_source` recording source DXF handles, source layer, feature class,
   classification rule, and the provenance of each height (measured or
@@ -130,7 +139,7 @@ rendering, and raster (scanned) drawings as automated input.
 - **REQ-054** The model shall stay within the face, edge, instance and
   material budgets in `contract:budgets`.
 - **REQ-055** The model shall use the units in `contract:units` and shall
-  record the survey base point and coordinate reference system where the
+  record `contract:survey.base_point` and `contract:survey.crs_epsg` where the
   contract supplies them.
 
 ## Process
@@ -143,22 +152,32 @@ rendering, and raster (scanned) drawings as automated input.
 - **REQ-062** The builder shall produce geometry through the deterministic
   pipeline and the typed SketchUp tools only; arbitrary Ruby evaluation shall
   stay disabled.
-- **REQ-063** The evaluator shall receive only the survey input, the contract,
-  the confirmed layer map, the scene file and the saved model; it shall work on
-  a hashed copy of the model, and the builder shall not modify `evaluator/`,
-  `specs/` or `contracts/`.
+- **REQ-063** The evaluator shall read only the survey input and tree
+  schedule, the contract, the confirmed layer map, `holdout.json`, the scene
+  file, the build log, the saved model, and its own earlier verdicts and
+  evidence for the job. It shall treat the scene file and the build log as
+  claims and shall not pass a criterion on either alone when the model can be
+  measured. It shall work on a hashed copy of the model, and the builder shall
+  not modify `evaluator/`, `specs/` or `contracts/`.
 - **REQ-064** The build and evaluate loop shall stop after
   `contract:process.max_rounds` rounds and escalate to a person if blockers
   remain.
 - **REQ-065** Each evaluation shall end in one verdict file that validates
-  against `contracts/schemas/verdict.schema.json`; any blocker that fails or is
-  unknown shall produce `REVISE`, and scores shall not be averaged.
+  against `contracts/schemas/verdict.schema.json`. Before the round cap, any
+  blocker that fails or is unknown shall produce `REVISE`; at the round cap it
+  shall produce `ESCALATE`. Scores shall not be averaged.
 - **REQ-066** The evaluator shall pass a clean reference fixture and detect
   every seeded-defect fixture before any change to its spec or scripts is
   accepted.
 - **REQ-067** After a validation build passes, the delivery build shall use
   every level with unchanged parameters, and all criteria except the withheld
   level test shall be re-run on it.
+- **REQ-068** If every open blocker is unknown for a cause that no rebuild can
+  clear (the evaluator's own environment, or an input that cannot be decided),
+  then the verdict shall be `ESCALATE` whatever the round number, and the
+  round shall not count against `contract:process.max_rounds`.
+- **REQ-069** The scene file shall validate against
+  `contracts/schemas/scene.schema.json` before the SketchUp build starts.
 
 ## Open questions
 
@@ -173,5 +192,9 @@ rendering, and raster (scanned) drawings as automated input.
   trees by region and project type.
 - `[NEEDS CLARIFICATION]` Whether OBJ or DAE export from SketchUp keeps group
   names well enough for per-feature checks outside SketchUp.
+- `[NEEDS CLARIFICATION]` Schemas are still missing for the confirmed layer
+  map, `build-log.json`, `holdout.json` and the `survey_source` dictionary.
+- `[NEEDS CLARIFICATION]` Where the user's answer is recorded when the
+  unclassified ceiling in REQ-012 is exceeded.
 - `[NEEDS CLARIFICATION]` DWG conversion route for anything distributed
   commercially (the free converter's licence restricts bundling).

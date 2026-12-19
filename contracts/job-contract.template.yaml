@@ -7,7 +7,7 @@
 # reports/SketchUp survey to 3D automation.md. Values marked PLACEHOLDER have
 # no published anchor and must be set per project.
 
-contract_version: "0.1.0"
+contract_version: "0.2.0"
 job_id: "job-0001"
 
 survey:
@@ -15,9 +15,11 @@ survey:
   surveyor: ""                  # selects profiles/<surveyor>.yaml when present
   tree_schedule: null           # optional CSV keyed by tree number
   declared_accuracy_band: null  # RICS band letter if the surveyor states one
+  drawing_units: null           # m, mm, cm, ft or in; null reads the file header
   contour_interval_m: 0.25
   vertical_datum: null
   crs_epsg: null
+  base_point: null              # {easting: , northing: , elevation: } when known
 
 units: "m"                      # model units; SketchUp stores inches internally
 
@@ -34,7 +36,10 @@ defaults:                       # used only when the survey gives no dimension
   wall_height_m: 1.8            # PLACEHOLDER
   wall_thickness_m: 0.215       # PLACEHOLDER
   fence_height_m: 1.8           # PLACEHOLDER
+  fence_thickness_m: 0.05       # PLACEHOLDER
   hedge_height_m: 1.5           # PLACEHOLDER
+  hedge_width_m: 0.8            # PLACEHOLDER
+  kerb_width_m: 0.125           # PLACEHOLDER
   tree_height_m: 8.0            # PLACEHOLDER
   tree_crown_diameter_m: 5.0    # PLACEHOLDER
   tree_representation: "2d-face-camera"   # or "3d-low-poly"
@@ -49,6 +54,11 @@ tolerances:
   grounding_placed_m: 0.010     # design value, no published anchor
   planarity_m: 0.01             # val3dity default
   normals_deg: 20               # val3dity default
+  level_match_m: 0.001          # two elevations count as equal within this
+  dimension_m: 0.001            # annotated height, width, thickness as built
+  solid_overlap_m: 0.001        # interpenetration deeper than this is a clash
+  curve_chord_m: 0.01           # max sag when arcs and circles are segmented;
+                                # design value, no published anchor
 
 validation:
   holdout_fraction: 0.2         # share of spot levels withheld from the build
@@ -74,6 +84,21 @@ tags:                           # fixed tag list (REQ-051)
   - "Water"
   - "Boundaries"
   - "Services"
+
+class_tags:                     # feature class -> tag (REQ-051)
+  terrain: "Terrain"
+  building: "Buildings"
+  wall: "Walls"
+  retaining_wall: "Walls"
+  fence: "Fences"
+  hedge: "Hedges"
+  tree: "Trees"
+  road: "Roads"
+  kerb: "Roads"
+  paving: "Paving"
+  water: "Water"
+  boundary: "Boundaries"
+  service: "Services"
 
 context_entities: []            # model entities allowed without a source
 

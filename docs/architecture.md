@@ -88,17 +88,18 @@ research_notes/        the cited notes behind the report
 
 | Path | Builder | Evaluator | Spec writer |
 |---|---|---|---|
-| `pipeline/`, `sketchup/` | write | read | read |
+| `pipeline/`, `sketchup/` | write | no | read |
 | `evaluator/` | no access to change | run | read |
 | `specs/requirements.md`, `contracts/` | read | read | read |
 | `specs/evaluator-spec.md` | read | read | write |
-| `jobs/<id>/round-<n>/build/` | write | read | no |
+| `jobs/<id>/round-<n>/build/` | write | read, as claims to test | no |
 | `jobs/<id>/round-<n>/eval/` | read verdict only | write | no |
 
 A subagent with shell access can still change files, so these rules are
-checked, not assumed: the loop compares `git status` for `evaluator/`,
-`specs/` and `contracts/` before and after each builder run and voids the
-round if they changed. The evaluator works on a hashed copy of the model.
+checked, not assumed: the loop records a digest of `evaluator/`, `specs/`,
+`contracts/` and the job contract before round one, recomputes it after each
+builder run, and voids the round if it changed. The evaluator works on a
+hashed copy of the model.
 
 Running the evaluator on a different model from the builder is recommended;
 set `model:` in the evaluator's front matter to do that.

@@ -6,8 +6,9 @@ depends on. It does not judge whether a threshold is the right number; it
 checks that every criterion has one, says where it came from, and can be
 traced to a requirement, a contract field, a script and an evidence file.
 
-Usage: python3 tools/lint_evaluator_spec.py [--root PATH]
-Exit status 0 when clean, 1 when problems are found.
+Usage: python3 tools/lint_evaluator_spec.py [--root PATH] [--strict]
+Exit status 0 when clean, 1 when problems are found. A contract field marked
+[PROPOSED] is reported as a warning; --strict turns warnings into problems.
 """
 
 from __future__ import annotations
@@ -42,12 +43,17 @@ REQUIRED_FIELDS = [
     "Contract fields",
     "Script",
     "Evidence",
+    "Not applicable when",
     "Unknown when",
     "Feedback must state",
 ]
 
 SEVERITIES = {"blocker", "major", "advisory"}
 DECIDERS = {"code", "vision"}
+CATEGORIES = {
+    "intake", "completeness", "positional accuracy", "logical consistency",
+    "thematic accuracy", "budget", "process", "visual",
+}
 VAGUE = [
     "appropriate", "reasonable", "adequate", "sufficient", "acceptable",
     "good", "clean", "sensible", "suitable", "as needed", "where possible",
@@ -57,7 +63,15 @@ HEADING2 = re.compile(r"^## +(.+?)\s*$", re.M)
 CRITERION = re.compile(r"^### +([A-Z]+[0-9]+) +[—-] +(.+?)\s*$", re.M)
 FIELD = re.compile(r"^- \*\*(.+?):\*\* *(.*)$")
 REQ_ID = re.compile(r"REQ-\d{3}")
-CONTRACT_PATH = re.compile(r"`([a-z_]+(?:\.[a-z_]+)+)`")
+BACKTICKED = re.compile(r"(\[PROPOSED\] *)?`([a-z_]+(?:\.[a-z_]+)*)`")
+FENCE = re.compile(r"^```.*?^```[^\n]*$", re.M | re.S)
+EVIDENCE_FILE = re.compile(r"evidence/[\w./-]+\.\w+")
+SCRIPT_FILE = re.compile(r"evaluator/[\w./-]+\.\w+")
+
+
+def blank_code_blocks(text: str) -> str:
+    """Replace fenced code with blank lines so headings inside it are ignored."""
+    return FENCE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
 
 
 def split_sections(text: str) -> dict[str, str]:
@@ -69,8 +83,15 @@ def split_sections(text: str) -> dict[str, str]:
     return sections
 
 
-def parse_criteria(body: str) -> list[dict]:
+def parse_criteria(body: str, problems: list[str]) -> list[dict]:
     matches = list(CRITERION.finditer(body))
+    parsed = {m.start() for m in matches}
+    for h in re.finditer(r"^### +(.+?)\s*$", body, re.M):
+        if h.start() not in parsed:
+            problems.append(
+                f"criterion heading does not parse: '### {h.group(1)}' "
+                "(expected '### <ID> \u2014 <title>' with an em dash or hyphen)"
+            )
     criteria = []
     for i, m in enumerate(matches):
         end = matches[i + 1].start() if i + 1 < len(matches) else len(body)
@@ -81,12 +102,25 @@ def parse_criteria(body: str) -> list[dict]:
             if fm:
                 current = fm.group(1)
                 fields[current] = fm.group(2).strip()
-            elif current and line.startswith("  ") and line.strip():
-                fields[current] += " " + line.strip()
             elif not line.strip():
                 current = None
+            elif current:
+                fields[current] += " " + line.strip()
         criteria.append({"id": m.group(1), "title": m.group(2), "fields": fields})
     return criteria
+
+
+def contract_paths(value: str, schema: dict) -> tuple[list[str], list[str], list[str]]:
+    """Split backticked names into (valid paths, invalid dotted paths, proposed)."""
+    valid, invalid, proposed = [], [], []
+    for marker, name in BACKTICKED.findall(value):
+        if marker:
+            proposed.append(name)
+        elif schema_has_path(schema, name):
+            valid.append(name)
+        elif "." in name:
+            invalid.append(name)
+    return valid, invalid, proposed
 
 
 def schema_has_path(schema: dict, dotted: str) -> bool:
@@ -99,12 +133,13 @@ def schema_has_path(schema: dict, dotted: str) -> bool:
     return True
 
 
-def lint(root: Path) -> list[str]:
+def lint(root: Path) -> tuple[list[str], list[str]]:
     problems: list[str] = []
+    warnings: list[str] = []
     spec_path = root / "specs" / "evaluator-spec.md"
     if not spec_path.exists():
-        return [f"{spec_path} does not exist"]
-    text = spec_path.read_text(encoding="utf-8")
+        return [f"{spec_path} does not exist"], []
+    text = blank_code_blocks(spec_path.read_text(encoding="utf-8"))
     requirements = (root / "specs" / "requirements.md").read_text(encoding="utf-8")
     contract_schema = json.loads(
         (root / "contracts" / "schemas" / "job-contract.schema.json").read_text()
@@ -117,8 +152,17 @@ def lint(root: Path) -> list[str]:
     else:
         if not re.search(r"^spec_version: *\"?\d+\.\d+\.\d+\"?\s*$", front.group(1), re.M):
             problems.append("front matter needs spec_version in MAJOR.MINOR.PATCH form")
-        if not re.search(r"^requirements_version: *\"?\d+\.\d+\.\d+\"?\s*$", front.group(1), re.M):
+        rv = re.search(r"^requirements_version: *\"?(\d+\.\d+\.\d+)\"?\s*$", front.group(1), re.M)
+        current = re.search(r"^Version: *(\d+\.\d+\.\d+)\s*$", requirements, re.M)
+        if not rv:
             problems.append("front matter needs requirements_version")
+        elif current and rv.group(1) != current.group(1):
+            problems.append(
+                f"requirements_version {rv.group(1)} does not match "
+                f"specs/requirements.md Version {current.group(1)}"
+            )
+        if not re.search(r"^status: *\S+", front.group(1), re.M):
+            problems.append("front matter needs status")
 
     sections = split_sections(text)
     for name in REQUIRED_SECTIONS:
@@ -127,13 +171,24 @@ def lint(root: Path) -> list[str]:
         elif not sections[name].strip():
             problems.append(f"empty section: ## {name}")
 
-    criteria = parse_criteria(sections.get("Criteria", ""))
+    present = [n for n in sections if n in REQUIRED_SECTIONS]
+    if present != [n for n in REQUIRED_SECTIONS if n in sections]:
+        problems.append("required sections are out of order")
+
+    criteria = parse_criteria(sections.get("Criteria", ""), problems)
     if not criteria:
         problems.append("no criteria found under ## Criteria (expected '### ID — title')")
 
     seen: set[str] = set()
     covered: set[str] = set()
-    fixtures = sections.get("Calibration and regression fixtures", "")
+    fixture_targets = table_column(
+        sections.get("Calibration and regression fixtures", ""), "target"
+    )
+    if fixture_targets is None:
+        problems.append(
+            "'Calibration and regression fixtures' needs a table with a 'Target' column"
+        )
+        fixture_targets = set()
     for c in criteria:
         cid, f = c["id"], c["fields"]
         if cid in seen:
@@ -143,14 +198,18 @@ def lint(root: Path) -> list[str]:
             if not f.get(name):
                 problems.append(f"{cid}: field '{name}' is missing or empty")
 
-        severity = f.get("Severity", "").lower()
+        severity = f.get("Severity", "").strip("` ").lower()
         if severity and severity not in SEVERITIES:
             problems.append(f"{cid}: Severity must be one of {sorted(SEVERITIES)}")
-        decider = f.get("Decided by", "").lower()
+        decider = f.get("Decided by", "").strip("` ").lower()
         if decider and decider not in DECIDERS:
             problems.append(f"{cid}: 'Decided by' must be one of {sorted(DECIDERS)}")
         if decider == "vision" and severity != "advisory":
             problems.append(f"{cid}: a vision-decided criterion must be advisory")
+
+        category = f.get("Category", "").strip("` ").lower()
+        if category and category not in CATEGORIES:
+            problems.append(f"{cid}: Category must be one of {sorted(CATEGORIES)}")
 
         reqs = set(REQ_ID.findall(f.get("Requirements", "")))
         if f.get("Requirements") and not reqs:
@@ -160,33 +219,48 @@ def lint(root: Path) -> list[str]:
         covered |= reqs
 
         cf = f.get("Contract fields", "")
-        if cf and cf.strip().lower() != "none":
-            paths = CONTRACT_PATH.findall(cf)
-            if not paths:
-                problems.append(f"{cid}: Contract fields must be `none` or backticked dotted paths")
-            for p in paths:
-                if not schema_has_path(contract_schema, p):
-                    problems.append(f"{cid}: contract field `{p}` is not in job-contract.schema.json")
+        declared: set[str] = set()
+        if cf and cf.strip("` ").lower() != "none":
+            names = BACKTICKED.findall(cf)
+            if not names:
+                problems.append(f"{cid}: Contract fields must be `none` or backticked contract paths")
+            for marker, name in names:
+                if marker:
+                    warnings.append(f"{cid}: contract field `{name}` is proposed, not yet in the schema")
+                elif not schema_has_path(contract_schema, name):
+                    problems.append(f"{cid}: contract field `{name}` is not in job-contract.schema.json")
+                declared.add(name)
 
         threshold = f.get("Threshold", "")
         low = threshold.lower()
         for word in VAGUE:
             if re.search(rf"\b{re.escape(word)}\b", low):
                 problems.append(f"{cid}: Threshold uses the unquantified word '{word}'")
+        valid, invalid, proposed = contract_paths(threshold, contract_schema)
+        for name in invalid:
+            problems.append(
+                f"{cid}: Threshold cites `{name}`, which is not in job-contract.schema.json "
+                "(mark a field that does not exist yet as [PROPOSED])"
+            )
+        for name in valid + proposed:
+            if name not in declared:
+                problems.append(f"{cid}: Threshold cites `{name}` but Contract fields does not list it")
         if threshold and severity != "advisory":
-            if not (re.search(r"\d", threshold) or CONTRACT_PATH.search(threshold)):
+            if re.match(r"\s*see\b", low):
+                problems.append(f"{cid}: Threshold must state the comparison, not point elsewhere")
+            elif not (re.search(r"\d", threshold) or valid or proposed):
                 problems.append(f"{cid}: Threshold has no number and no contract field")
 
         script = f.get("Script", "")
-        if script and "evaluator/" not in script:
-            problems.append(f"{cid}: Script must be a path under evaluator/")
+        if script and not SCRIPT_FILE.search(script):
+            problems.append(f"{cid}: Script must name a file under evaluator/")
         evidence = f.get("Evidence", "")
-        if evidence and "evidence/" not in evidence:
+        if evidence and not EVIDENCE_FILE.search(evidence):
             problems.append(f"{cid}: Evidence must name a file under evidence/")
 
-        if severity == "blocker" and not re.search(rf"\b{cid}\b", fixtures):
+        if severity == "blocker" and cid not in fixture_targets:
             problems.append(
-                f"{cid}: blocker has no seeded-defect fixture in "
+                f"{cid}: blocker is not the Target of any fixture in "
                 "'Calibration and regression fixtures'"
             )
 
@@ -201,14 +275,38 @@ def lint(root: Path) -> list[str]:
     for r in sorted(covered & not_evaluated):
         problems.append(f"{r} is both tested and listed as not evaluated")
 
-    return problems
+    return problems, warnings
+
+
+def table_column(body: str, header: str) -> set[str] | None:
+    """Collect criterion IDs from the named column of every table in a section."""
+    found = False
+    ids: set[str] = set()
+    index = None
+    for line in body.splitlines():
+        if not line.lstrip().startswith("|"):
+            index = None
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        lowered = [c.lower() for c in cells]
+        if header in lowered:
+            index = lowered.index(header)
+            found = True
+        elif index is not None and index < len(cells):
+            ids.update(re.findall(r"\b[A-Z]+[0-9]+\b", cells[index]))
+    return ids if found else None
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
+    parser.add_argument("--strict", action="store_true", help="treat warnings as problems")
     args = parser.parse_args()
-    problems = lint(args.root)
+    problems, warnings = lint(args.root)
+    if args.strict:
+        problems, warnings = problems + warnings, []
+    for w in warnings:
+        print(f"warning: {w}")
     if problems:
         print(f"{len(problems)} problem(s) in specs/evaluator-spec.md:")
         for p in problems:

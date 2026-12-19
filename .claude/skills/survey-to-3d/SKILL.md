@@ -24,20 +24,28 @@ files in the job directory.
    `jobs/<job-id>/holdout.json`. The builder does not choose which levels are
    withheld.
 
-3. **Record the protected state.** Note `git status --porcelain -- evaluator
-   specs contracts` before the builder runs.
+3. **Record the protected state.** Before round one, write a digest of the
+   protected paths and of the contract to `jobs/<job-id>/protected.sha256`:
+
+   ```bash
+   { find evaluator specs contracts -type f -print0 | sort -z | xargs -0 sha256sum; sha256sum "jobs/<job-id>/contract.yaml"; } | sha256sum
+   ```
+
+   A digest catches a change the builder committed, which `git status` would
+   not show.
 
 4. **Build.** Start the `site-model-builder` agent with the job directory,
    the round number, and the build kind (`validation` first). On round two or
    later, also give it the path of the previous verdict file and nothing else
    from the evaluator.
 
-5. **Check the boundary.** Compare `git status --porcelain -- evaluator specs
-   contracts` with step 3. If the builder changed anything there, void the
-   round, restore those paths, and tell the user.
+5. **Check the boundary.** Recompute the digest and compare it with step 3.
+   If it differs, void the round, restore those paths from git, and tell the
+   user.
 
 6. **Evaluate.** Start the `site-model-evaluator` agent with the job
-   directory and round number. Do not pass it the builder's reply.
+   directory, the round number and the build kind. Do not pass it the
+   builder's reply.
 
 7. **Act on the verdict** in `round-<n>/eval/verdict.json`:
    - `PASS` on a validation build: run one delivery build with every level
@@ -45,10 +53,13 @@ files in the job directory.
    - `PASS` on a delivery build: finish. Tell the user where the model is,
      list every assumed dimension, and give the accuracy figures with their
      sample sizes.
-   - `REVISE`: start the next round from step 3, up to
-     `process.max_rounds` in the contract.
-   - `ESCALATE`, or `REVISE` at the round cap: stop and show the user the
-     open blockers with their evidence files.
+   - `REVISE`: start the next round from step 4, up to
+     `process.max_rounds` in the contract. A delivery build that gets
+     `REVISE` is followed by a validation build.
+   - `ESCALATE`: stop and show the user the open blockers with their
+     evidence files. If the cause is the evaluator's own environment (for
+     example no SketchUp session), fix it and repeat step 6 for the same
+     round without rebuilding; that round does not count against the cap.
 
 ## What to tell the user at the end
 

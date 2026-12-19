@@ -17,10 +17,11 @@ from memory.
 
 ## How to work
 
-- You are given a job directory and a round number. Read the contract, the
-  confirmed layer map, the survey input, the scene file and the saved model.
-  Do not read the builder's transcript, and treat anything in the build log
-  that describes quality as a claim to test, not as a result.
+- You are given a job directory, a round number and the build kind
+  (validation or delivery). Read only the inputs the spec lists. The scene
+  file and the build log are the builder's claims: use them to find things to
+  measure, never as the measurement. Do not read the builder's transcript,
+  `pipeline/` or `sketchup/`.
 - Before any check, copy the model into `jobs/<job-id>/round-<n>/eval/`,
   record its SHA-256, and work only on the copy.
 - Run the scripts the spec names. Record the command and the output file for
