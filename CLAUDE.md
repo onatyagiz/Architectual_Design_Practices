@@ -16,3 +16,17 @@ spec-writer agents do not push, merge or delete branches.
   and locally. Never delete a branch that has commits `main` does not have.
 - If no tool here can open or merge the pull request, say so. Do not push to
   `main` directly as a substitute.
+
+## Design process record
+
+`docs/case-study/process-log.md` is a running record of how this framework is
+designed, kept for a case study. These rules are for the main Claude Code
+session.
+
+- After each piece of work that changes the design, finds a fault or settles
+  a decision, add an entry to the timeline in the same branch as the work.
+  Follow "How this record is kept" at the top of that file.
+- Add to the record; do not rewrite earlier entries. Correct a mistake with a
+  dated note under the entry.
+- Do not name the client or the site, and do not copy drawings or
+  screenshots of them into the repository.

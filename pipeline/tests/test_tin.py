@@ -49,20 +49,45 @@ def test_translation_does_not_change_the_terrain():
     assert results[0] == results[1]
 
 
-def test_a_point_the_triangulator_leaves_out_is_reported_and_not_split_around():
+def test_points_closer_than_the_snapping_distance_are_one_point():
     store, constraints, _chains, _level = site()
-    # two points that are not one point to the store, on either side of a snapping cell,
-    # and closer together than double precision can tell apart in a triangulation
+    # on either side of a snapping cell: the cells differ, the points do not
     a = store.add(100.00005 - 1e-12, 100.0, 55.0, "spot")
     b = store.add(100.00005 + 1e-12, 100.0, 55.0, "spot")
-    c = store.add(130.0, 131.0, 55.0, "spot")
-    assert a != b
-    constraints.add_chain([a, c], 4)
-    constraints.add_chain([b, c], 4)
+    c = store.add(100.00008, 100.00003, 55.0, "spot")
+    assert a == b == c
+
+
+def test_lines_to_two_points_side_by_side_do_not_divide_each_other_for_ever():
+    """Each of two points closer than the snapping distance lies "on" a line
+    that ends at the other. If each line were cut at the other's end, putting
+    the cuts back would never finish."""
+    store, constraints, _chains, _level = site()
+    far = store.add(110.0, 166.0, 55.0, "spot")
+    a = store.add(100.0, 100.0, 55.0, "spot")
+    # a second point beside it, put in behind the store's back, as one that has drifted there
+    store.x.append(100.00004), store.y.append(100.0), store.z.append(55.0), store.kind.append("spot")
+    b = len(store) - 1
+    constraints.add_chain([far, a], 4)
+    constraints.add_chain([far, b], 4)
+    constraints.conform(40)
+    for chain in ([far, a], [far, b]):
+        whole = constraints.expand(chain)
+        assert whole[0] == far and whole[-1] == chain[-1] and len(set(whole)) == len(whole)
+
+
+def test_points_the_triangulator_leaves_out_are_reported_and_not_split_around():
+    """A level far from the site costs the triangulator its precision on the
+    site. The points it leaves out are named, and the lines ending on them are
+    given up at once: splitting them could only add more such points."""
+    store, constraints, _chains, _level = site()
+    a = store.add(400000.0, 300000.0, 55.0, "spot")
+    b = store.add(400000.01, 300000.0, 55.0, "spot")
+    constraints.add_chain([a, b], 4)
     tin = constraints.conform(40)
-    assert len(tin.omitted) == 1 and tin.omitted[0] in (a, b)
+    assert tin.omitted
     assert constraints.unrealised and all(why == "omitted" for _segment, why in constraints.unrealised)
-    assert constraints.split_points < 100   # no run of midpoints towards the point that is not there
+    assert constraints.split_points == 0
 
 
 def test_splitting_that_does_not_converge_stops_the_build():
@@ -70,3 +95,35 @@ def test_splitting_that_does_not_converge_stops_the_build():
     with pytest.raises(StopBuild) as stop:
         constraints.conform(40, max_split_points=5)
     assert stop.value.stage == "terrain" and "budgets.max_faces" in stop.value.reason
+
+
+def survey_with_a_gap(fill: bool):
+    """Levels every 5 m over 200 m, with none in the middle and none in a
+    notch that opens onto the east edge."""
+    rng = np.random.default_rng(5)
+    store = PointStore(0.001)
+    for x in np.arange(0.0, 200.1, 5.0):
+        for y in np.arange(0.0, 200.1, 5.0):
+            in_gap = 60.0 < x < 140.0 and 60.0 < y < 140.0
+            in_notch = x > 150.0 and 80.0 < y < 120.0
+            if not in_gap and not in_notch:
+                dx, dy = rng.uniform(-0.5, 0.5, 2)
+                store.add(x + dx, y + dy, 50.0 + 0.05 * (x + dx) + 0.02 * (y + dy), "spot")
+    return Constraints(store, 25.0, fill).conform(40)
+
+
+def test_a_gap_shut_in_by_levels_is_bridged_and_one_open_to_the_edge_is_not():
+    tin = survey_with_a_gap(fill=True)
+    assert tin.sample(100.0, 100.0) == pytest.approx(50.0 + 0.05 * 100.0 + 0.02 * 100.0, abs=0.05)
+    assert tin.sample(180.0, 100.0) is None            # the notch stays open
+    assert tin.sample(20.0, 20.0) is not None
+    assert tin.bridging.any() and len(tin.bridging) == len(tin.tris)
+    centres = tin.xy[tin.tris[tin.bridging]].mean(axis=1)
+    assert ((centres > 55.0) & (centres < 145.0)).all()   # only the triangles across the gap are marked
+    assert tin.stretched > 0
+
+
+def test_gaps_stay_open_when_filling_is_switched_off():
+    tin = survey_with_a_gap(fill=False)
+    assert tin.sample(100.0, 100.0) is None and tin.sample(180.0, 100.0) is None
+    assert not tin.bridging.any()

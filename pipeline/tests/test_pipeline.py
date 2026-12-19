@@ -54,6 +54,12 @@ def by_class(scene, cls):
     return [f for f in scene["features"] if f["class"] == cls]
 
 
+def main_export(job, round_no=1) -> int:
+    from survey2scene.cli import main
+
+    return main(["export-dxf", "--job", str(job.path), "--round", str(round_no)])
+
+
 @pytest.fixture
 def built(make_job):
     job = make_job()
@@ -307,6 +313,38 @@ def test_problems_are_also_summarised_by_what_they_say(make_job):
     for row in summary:
         assert not any(ch.isdigit() for ch in row["message"])
         assert 1 <= len(row["examples"]) <= 3 and all(e in log["problems"] for e in row["examples"])
+
+
+def test_a_gap_in_the_levels_is_interpolated_and_marked(make_job, tmp_path):
+    """Ground with no levels, shut in by surveyed ground, is bridged between
+    the levels around it, and the scene and the drawing say which ground that is."""
+    import ezdxf
+
+    gap = (40, 16, 64, 40)
+    job = make_job("filled", contract={"survey.contours_use": "check"}, gap=gap)
+    assert job.build() == 0
+    scene, log = job.scene(), job.log()
+    jsonschema.validate(scene, SCHEMA)
+    marked = scene["terrain"]["interpolated_triangles"]
+    terrain = next(s for s in log["stages"] if s["stage"] == "terrain")
+    assert marked and terrain["interpolated_triangles"] == len(marked) and terrain["interpolated_area_m2"] > 0
+    v, t = np.array(scene["terrain"]["vertices"]), np.array(scene["terrain"]["triangles"])
+    centres = v[t[marked]].mean(axis=1)
+    assert ((centres[:, 0] > gap[0] - 8) & (centres[:, 0] < gap[2] + 8)).all()
+    assert ((centres[:, 1] > gap[1] - 8) & (centres[:, 1] < gap[3] + 8)).all()
+    assert sampler(scene)(54.0, 30.0) is not None
+    assert any("interpolated" in p and "not surveyed" in p for p in log["problems"])
+    assert main_export(job) == 0
+    layers = {e.dxf.layer for e in ezdxf.readfile(job.path / "round-1" / "build" / "model.dxf").modelspace()}
+    assert {"3D-TERRAIN", "3D-TERRAIN-INTERPOLATED"} <= layers
+
+    params = tmp_path / "open.yaml"
+    params.write_text("terrain_fill_enclosed: false\n")
+    left_open = make_job("open", contract={"survey.contours_use": "check"}, gap=gap)
+    assert left_open.build("delivery", 1, "--params", str(params)) == 0
+    assert sampler(left_open.scene())(54.0, 30.0) is None
+    stretched = lambda j: next(s for s in j.log()["stages"] if s["stage"] == "terrain")["stretched_triangles_left_out"]
+    assert stretched(left_open) > stretched(job)
 
 
 def test_millimetre_drawing_gives_the_same_scene(make_job):
