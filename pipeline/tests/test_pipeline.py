@@ -8,6 +8,7 @@ import math
 import jsonschema
 import numpy as np
 import pytest
+import yaml
 from scipy.spatial import Delaunay
 
 from conftest import ROOT
@@ -107,11 +108,9 @@ def test_terrain_passes_through_every_level_used(built):
             assert abs(z(x, y) - level) <= 0.001
 
 
-def test_terrain_is_single_valued_and_faces_up(make_job, tmp_path):
-    job = make_job()
-    params = tmp_path / "params.yaml"
-    params.write_text("terrain_max_edge_m: 1000\n")   # keep every triangle of the hull
-    assert job.build("delivery", 1, "--params", str(params)) == 0
+def test_terrain_is_single_valued_and_faces_up(make_job):
+    job = make_job(contract={"terrain.max_level_gap_m": 1000})   # keep every triangle of the hull
+    assert job.build("delivery", 1) == 0
     scene = job.scene()
     v = np.array(scene["terrain"]["vertices"])
     t = np.array(scene["terrain"]["triangles"])
@@ -124,6 +123,23 @@ def test_terrain_is_single_valued_and_faces_up(make_job, tmp_path):
     hull_area = np.abs((hp[:, 1, 0] - hp[:, 0, 0]) * (hp[:, 2, 1] - hp[:, 0, 1])
                        - (hp[:, 2, 0] - hp[:, 0, 0]) * (hp[:, 1, 1] - hp[:, 0, 1])).sum() / 2
     assert abs(area2.sum() / 2 - (hull_area - 12 * 10)) < 1e-3   # less the building footprint
+
+
+def test_the_contract_sets_the_limit_and_an_older_contract_leaves_it_to_the_parameters(make_job, tmp_path):
+    wide = make_job("wide", contract={"terrain.max_level_gap_m": 1000})
+    assert wide.build("delivery", 1) == 0
+    older = make_job("older")
+    path = older.path / "contract.yaml"
+    data = yaml.safe_load(path.read_text())
+    del data["terrain"]
+    path.write_text(yaml.safe_dump(data, sort_keys=False))
+    params = tmp_path / "params.yaml"
+    params.write_text("terrain_max_edge_m: 1000\n")
+    assert older.build("delivery", 1, "--params", str(params)) == 0
+    assert older.scene()["terrain"]["triangles"] == wide.scene()["terrain"]["triangles"]
+    narrow = make_job("narrow")
+    assert narrow.build("delivery", 1) == 0
+    assert len(narrow.scene()["terrain"]["triangles"]) < len(wide.scene()["terrain"]["triangles"])
 
 
 def test_no_flat_triangles_outside_level_areas(built):
@@ -164,9 +180,29 @@ def test_stitched_outlines_are_terrain_edges(built):
     for cls in ("building", "road", "paving"):
         for f in by_class(scene, cls):
             assert chain_ok(f["geometry"]["points"], f["geometry"]["type"] == "polygon"), f["id"]
-    assert len(scene["terrain"]["breaklines"]) == 1 + 2 * 3   # survey breakline; wall, retaining wall, kerb faces
+    assert len(scene["terrain"]["breaklines"]) == 1 + 2   # survey breakline; the retaining wall's two faces
     for b in scene["terrain"]["breaklines"]:
         assert chain_ok(b["points"], False)
+
+
+def test_wall_and_kerb_faces_go_into_the_terrain_only_when_asked(built, make_job, tmp_path):
+    _job, light, _log = built
+    job = make_job("faces")
+    params = tmp_path / "faces.yaml"
+    params.write_text("wall_faces_in_terrain: true\n")
+    assert job.build("delivery", 1, "--params", str(params)) == 0
+    heavy = job.scene()
+    assert len(heavy["terrain"]["breaklines"]) == 1 + 2 * 3   # and the wall's and the kerb's
+    assert len(light["terrain"]["triangles"]) < len(heavy["terrain"]["triangles"])
+    # the ground is the same either way, and the wall stands on it
+    z_light, z_heavy = sampler(light), sampler(heavy)
+    for x, y in [(52.0, 12.0), (60.0, 10.4), (69.0, 20.0), (34.0, 20.0), (20.0, 20.0)]:
+        if z_light(x, y) is not None and z_heavy(x, y) is not None:
+            assert abs(z_light(x, y) - z_heavy(x, y)) <= 0.01
+    for scene, z in ((light, z_light), (heavy, z_heavy)):
+        for f in by_class(scene, "wall") + by_class(scene, "kerb"):
+            for x, y, level in f["geometry"]["points"]:
+                assert abs(z(x, y) - level) <= 0.001, f["id"]
 
 
 def test_retaining_wall_has_two_hard_breaklines_at_different_levels(built):
@@ -345,6 +381,32 @@ def test_a_gap_in_the_levels_is_interpolated_and_marked(make_job, tmp_path):
     assert sampler(left_open.scene())(54.0, 30.0) is None
     stretched = lambda j: next(s for s in j.log()["stages"] if s["stage"] == "terrain")["stretched_triangles_left_out"]
     assert stretched(left_open) > stretched(job)
+
+
+def test_a_level_that_a_label_names_as_something_else_is_left_out_without_asking(make_job):
+    job = make_job(cable=True)
+    assert job.build("delivery", 1) == 0
+    scene, log = job.scene(), job.log()
+    used = set(scene["terrain"]["inputs"]["spot_levels"])
+    excluded = {e["handle"]: e["reason"] for e in scene["excluded_outliers"]}
+    # the cable height is named by its label and stands off the ground: decided, not asked
+    assert job.info["cable"] in excluded and job.info["cable"] not in used
+    assert "Overhead Cable" in excluded[job.info["cable"]]
+    review = log["survey_review"]
+    assert [d["handles"] for d in review["decided"]] == [[job.info["cable"]]]
+    # a label that states the ground's own level takes nothing away
+    assert job.info["cover"] in used
+    # a level nothing explains is asked about, and kept meanwhile
+    assert job.info["unexplained"] in used
+    assert [q["handles"] for q in review["questions"]] == [[job.info["unexplained"]]]
+    assert review["questions"][0]["default"].startswith("yes")
+    z = sampler(scene)
+    assert abs(z(22.3, 41.2) - ground(22.3, 41.2)) < 0.5      # no spike where the cable was
+
+
+def test_a_clean_survey_raises_no_questions(built):
+    _job, _scene, log = built
+    assert log["survey_review"] == {"decided": [], "questions": []}
 
 
 def test_millimetre_drawing_gives_the_same_scene(make_job):

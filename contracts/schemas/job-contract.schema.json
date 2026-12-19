@@ -307,6 +307,12 @@
         "curve_chord_m": {
           "type": "number",
           "exclusiveMinimum": 0
+        },
+        "contour_check_min_share": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "description": "Share of contour comparison points within half the contour interval (REQ-026). Optional."
         }
       }
     },
@@ -481,6 +487,21 @@
         },
         "majors_block": {
           "type": "boolean"
+        }
+      }
+    },
+    "terrain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_level_gap_m"
+      ],
+      "description": "Limits of the terrain. Optional: a contract without it takes the pipeline parameter terrain_max_edge_m.",
+      "properties": {
+        "max_level_gap_m": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "A terrain triangle with a longer side has no levels under it (REQ-027)."
         }
       }
     }
