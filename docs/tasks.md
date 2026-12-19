@@ -48,19 +48,28 @@ until T-001 is done.
 | D-18 | In stage 1, step lines are kept as fixed lines in the terrain at their surveyed levels, so the ground forms the flight. No separate step objects are built. To be judged on a worked example. |
 | D-19 | Work proceeds in rounds: a round of development and checks, then an example is run, the owner checks it and writes back. |
 | D-20 | In stage 1 trees are not modelled as 3D objects. The trunk positions (`TreeTrunk`) and the canopy outlines (`TreeSpread`) are recorded and draped onto the terrain mesh. |
+| D-21 | A wall has no single height. Its top follows the coping heights surveyed along it, interpolated between them along the length of the wall. This holds for walls only. Fences take an assumed height and kerbs are draped. Answers the first part of Q-03. |
+| D-22 | What each layer holds is worked out for every new survey, not taken from its name or from an earlier survey. On the test-area crop the wall heights are text on the general label layer, beside the walls, and not on a layer of their own. Extends D-05 and D-06. |
+| D-23 | The terrain is kept light for SketchUp. Walls and kerbs are laid on the finished terrain and their faces are not terrain edges; precision at the foot of a wall is given up for fewer triangles. A gap in the levels that surveyed ground shuts in is filled by interpolation between the levels around it, and that ground is marked as interpolated. |
+| D-24 | Stage 1 keeps the evaluation: the evaluator specification is revised to the present design, and every change to the pipeline is graded by it before it is reported as done. Answers Q-05. |
+| D-25 | Wall labels on the test-area crop's label layer: a number ending in `mh` is the height of the wall above the ground at that spot; a number ending in `m` alone is the level of the coping, measured from the datum like a spot level. Both give the height of the wall. Answers Q-12. On that drawing 24 labels are heights, 6 are coping levels and 5 carry no number; 12 of the 196 runs of wall carry a label, and those runs hold 1,436 m of the 2,276 m of wall. |
+| D-26 | The framework works in this order: the survey is loaded; the survey is reviewed; what the drawing itself makes plain is decided in that review without asking the user, and written down with its evidence (a level on the ground layer that a label names as an overhead cable is left out, for example); what the drawing leaves open is put to the user as questions before any 3D modelling; then the model is built and evaluated. Answers Q-13. |
+| D-27 | Every parameter and every question has a default that the framework chooses, so that a build never waits for an answer. The user may change a default afterwards. |
 
 ## Open questions for the project owner
 
 | ID | Question | Blocks |
 |---|---|---|
 | Q-02 | Which ZWCAD version runs stage 1, and whether AutoCAD must also work. The rest is answered in D-10. | T-141 |
-| Q-03 | Wall heights. The survey has wall-foot levels (`LevelsWall`) and wall-top levels (`LevelsCoping`). How is a wall's height set between and beyond those points, and what happens where a wall has no top level? In discussion, not decided. | T-130 |
-| Q-05 | Does stage 1 keep the builder and evaluator agents and their round loop, or does it run the pipeline and its numeric checks directly? | T-150 to T-153 |
+| Q-03 | Wall heights. D-21 settles how the top runs between surveyed coping heights. Still open: what happens beyond the first and last height on a wall, and where a wall has none. | T-130 |
+| Q-05 | Answered by D-24: stage 1 keeps the builder and evaluator agents. | None |
 | Q-06 | The accuracy test: minimum number of checkpoints for a pass, whether a holdout fraction of zero is allowed, and the hard maximum error (owner decisions 2, 3 and 4 in `docs/open-items.md`). | T-152 |
 | Q-07 | Treatment and role of the remaining layers of the Test Area survey: `Gate`, `Canopy`, `Control`, `Hatching`, `Overhead`, `SlopeSymbol`, `Service`, and the level layers `LevelsHedge`, `LevelsTree`, `LevelsService`. | T-114 |
 | Q-08 | The meaning of the surveyor's notes: fence notes such as `CBF 1.25H`, `PRF` and `PKT`; `HEDGE 5mH`; tree notes such as `CE 0.19/7`. | T-131, T-132 |
 | Q-09 | Whether client drawings may be committed to the repository. Proposed answer: no; job inputs are ignored by git. | T-003 |
 | Q-10 | Stage 2 hand-off: SketchUp imports the 3D drawing from stage 1, as in the present workflow, or a SketchUp extension reads the scene file. Linked to the SketchUp version to pin (owner decision 1 in `docs/open-items.md`). | Stage 2 |
+| Q-12 | Answered by D-25. | None |
+| Q-13 | Answered by D-26. On the test-area crop 18 of the 21 levels are overhead cable heights, named by their labels, and are left out. The other three fit the slope of the ground around them and are kept. | None |
 
 ## Stage 0: foundations
 
@@ -92,6 +101,8 @@ until T-001 is done.
 | T-112 | Add the draped treatment beside built and ignored. Give the scene schema a place for entities that are classified but not built, and check that draped and ignored entities do not count towards the unclassified share. | D-07; `docs/open-items.md` | None |
 | T-113 | Paths: path levels feed the terrain and path edges are kept as lines in it by default; add the option to drape paths instead. | D-08 | T-111, T-112 |
 | T-114 | Correct the default rules that mis-map the test survey (`StreetFurniture` was proposed as trees, because the keyword TREE matches inside STREET) and record the confirmed mapping for it. | First real survey | Q-07 |
+| T-115 | Layer content report for every new survey. Before the mapping is confirmed, show for each layer what it actually holds (kinds of entity, numbers that read as levels or as heights, what the text sits beside) so that a layer is given its role from its content. Include layers that mix several kinds of information, such as a label layer that also carries wall heights. | D-22 | T-111 |
+| T-116 | The survey review as a stage of its own, run after the survey is loaded and before the model is built. It gathers what each layer holds (T-115) and every check that can be made on the drawing alone; decides what is plain, with the evidence written down; and puts what is left to the user as questions, each with its default. The user's answers are kept in the job folder and applied on every later build. Today the review covers the ground levels only and runs inside the build. | D-26, D-27 | T-115 |
 
 ### 1C. Levels and terrain
 
@@ -102,16 +113,18 @@ until T-001 is done.
 | T-122 | Check the finished terrain against the contours where they were not used to build it. The threshold belongs in the contract. | D-04 | T-121, T-103 |
 | T-123 | Limit a job to a chosen area and report what lies outside it. Use the earlier failure with 52 unresolved building vertices 146 to 163 m outside the terrain as the test case. The trial build of 19 December 2026 showed the same weakness: path lines that leave the surveyed area pulled the ground out into 188 long triangles with no levels under them. | `landscape-workflow-reference.md` | None |
 | T-124 | Keep each building outline as fixed lines in the terrain at its surveyed levels, taking those levels from `LevelsBuilding` and from `LevelsSpot` points on the outline. Build no building solid, and report an incomplete outline (the `Building` layer holds six polylines and one loose line). Revise REQ-030 and remove the default building height. The trial build of 19 December 2026 still made 6 m solids. | D-15, D-16; `landscape-workflow-reference.md` | T-111 |
+| T-125 | Levels on a ground-level layer that are not ground. Done for levels a label names as something else: they are left out and listed in the build log, and a level that stands well off the ground around it with no label is put as a question and kept (`survey2scene/review.py`). Still to do: a way for the user's answer to such a question to be recorded in the job and applied on the next build (T-116). | Round 1 on the test-area crop; D-26 | T-116 |
 
 ### 1D. Features
 
 | ID | Task | Comes from | Needs |
 |---|---|---|---|
-| T-130 | Wall heights from the surveyed foot and top levels, with the contract default used, and marked as assumed (REQ-038), where a wall has no top level. | `landscape-workflow-reference.md` (high priority there) | Q-03, T-111 |
+| T-130 | Wall tops from the surveyed coping heights: the top runs between them along the wall (D-21), and the contract default is used, marked as assumed (REQ-038), where a wall has none. | `landscape-workflow-reference.md` (high priority there); D-21 | Q-03, T-111, T-135 |
 | T-131 | Fence and hedge heights from the surveyor's notes on the `Text` layer. | D-13 | Q-08 |
 | T-132 | Trees: drape the trunk positions (37 blocks) and canopy outlines (13) onto the terrain, with no tree object. The tree notes (38) are kept for stage 2. | D-20 | T-112 |
 | T-133 | Steps and banks: step lines with `LevelsStep`, and bank lines with `LevelsTopBank` and `LevelsBottomBank`, shape the ground. | D-12, D-14, D-18 | T-111 |
 | T-134 | Model the area inside each building footprint as flat ground at the lowest level on its outline. The pipeline README lists level building pads as not implemented. | D-15, D-17 | T-124 |
+| T-135 | Wall heights written as text beside the wall on a shared label layer. Find the label texts that lie along a wall and read as a wall height, pair each with its wall and its position along it, and pass them to T-130 as the heights the wall top runs between. A text that cannot be paired is reported, not guessed. The reader of fence and hedge notes (T-131) is the place to start. On the test-area crop the label layer is already mapped as notes and no wall took a height from it; find out why first. | D-21, D-22, D-25 | T-115, T-130 |
 
 ### 1E. Output and running in ZWCAD
 

@@ -46,7 +46,8 @@ def spot_positions() -> list[tuple[float, float]]:
 
 def make_survey(path: Path, *, shift=(0.0, 0.0), scale=1.0, insunits=6, levels="3d",
                 broken=False, off_interval=False, extra_unknown=0, written_scale=None,
-                contour_elevation=True, contour_labels=False, stage1=False, stray=None, gap=None) -> dict:
+                contour_elevation=True, contour_labels=False, stage1=False, stray=None, gap=None,
+                cable=False) -> dict:
     """Write a survey DXF. Returns facts the tests need (handles by role).
 
     `scale` multiplies the geometry and `written_scale` the numbers written as
@@ -187,6 +188,21 @@ def make_survey(path: Path, *, shift=(0.0, 0.0), scale=1.0, insunits=6, levels="
         f["fence_note"] = msp.add_text("CBF 1.25H", dxfattribs={"layer": "ANNOT", "insert": P(40, 2.6)}).dxf.handle
         f["plain_note"] = msp.add_text("GRASS", dxfattribs={"layer": "ANNOT", "insert": P(20, 40)}).dxf.handle
         f["stray_path"] = poly([(70, 50), (75, 55), (130, 110)], "PATH-EDGE")
+
+    if cable:
+        # a cable height surveyed on the ground-level layer at a pole, with its label; a cover level with
+        # its label, which is ground; and a level well off the ground that nothing explains
+        x, y = 22.3, 41.2
+        z = round(ground(x, y) + 6.0, 2)
+        info["cable"] = msp.add_point((*P(x, y), z * scale), dxfattribs={"layer": "V-TOPO-SPOT"}).dxf.handle
+        msp.add_text(f"Overhead Cable={num(z)}m", dxfattribs={"layer": "ANNOT", "insert": P(x + 1.0, y + 0.5)})
+        x, y = 44.3, 44.2
+        z = round(ground(x, y), 2)
+        info["cover"] = msp.add_point((*P(x, y), z * scale), dxfattribs={"layer": "V-TOPO-SPOT"}).dxf.handle
+        msp.add_text(f"Cover Level={num(z)}m", dxfattribs={"layer": "ANNOT", "insert": P(x + 1.0, y + 0.5)})
+        x, y = 60.3, 44.2
+        info["unexplained"] = msp.add_point((*P(x, y), (ground(x, y) + 4.0) * scale),
+                                            dxfattribs={"layer": "V-TOPO-SPOT"}).dxf.handle
 
     if stray is not None:
         sx, sy = stray

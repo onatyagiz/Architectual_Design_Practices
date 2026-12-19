@@ -47,12 +47,40 @@ class Params:
     level_text_max_m: float = 2.0
     # A terrain triangle with a side longer than this has no levels under it
     # and is left out. It must exceed the widest gap between surveyed levels.
+    # Used only when the job contract has no terrain.max_level_gap_m, which is
+    # where this limit belongs.
     terrain_max_edge_m: float = 25.0
     # Such triangles are left out only where they open onto the outer edge of
     # the survey. Where surveyed ground shuts them in on every side they are a
     # gap in the survey, and the ground is interpolated across it between the
     # levels around it. False leaves those gaps as holes.
     terrain_fill_enclosed: bool = True
+    # Whether both faces of a wall or kerb are put into the terrain as edges.
+    # Their levels come from the terrain itself, so they add nothing to the
+    # shape of the ground, and on a site with many walls they are most of its
+    # triangles. False lays walls and kerbs on the finished terrain like a
+    # fence. A retaining wall always goes in: the ground differs on its two
+    # sides.
+    wall_faces_in_terrain: bool = False
+    # Review of the ground levels before modelling (review.py).
+    # A level on a ground-level layer is the level of something else, and is
+    # left out, when a label of the form "Name=level" no further away than
+    # this states the same level ...
+    feature_level_label_max_m: float = 10.0
+    # ... to within this, which allows for the label being rounded ...
+    feature_level_label_match_m: float = 0.015
+    # ... and the level stands at least this far off the levels around it. A
+    # label that states the ground's own level (a cover level) takes nothing
+    # away.
+    feature_level_off_ground_m: float = 1.0
+    # A level that stands this far off the levels around it, with no label to
+    # say what it is, is put to the user as a question and kept meanwhile.
+    level_outlier_m: float = 2.0
+    # The levels around a level: this many of the nearest ...
+    level_review_neighbours: int = 8
+    # ... that are further from it than this. Closer ones are levels taken at
+    # the same spot, such as two cables on one pole.
+    level_review_same_spot_m: float = 1.0
     # A level marker this close to a line gives that line its level there.
     line_level_snap_m: float = 0.1
     # A marker closer to the line than this becomes a point of the line itself;

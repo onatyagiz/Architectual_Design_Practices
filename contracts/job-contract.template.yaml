@@ -7,7 +7,7 @@
 # reports/SketchUp survey to 3D automation.md. Values marked PLACEHOLDER have
 # no published anchor and must be set per project.
 
-contract_version: "0.3.0"
+contract_version: "0.4.0"
 job_id: "job-0001"
 
 survey:
@@ -31,6 +31,13 @@ units: "m"                      # model units; SketchUp stores inches internally
 intake:
   max_origin_distance_m: 1000   # PLACEHOLDER: no vendor threshold exists
   accept_degraded_pdf: false
+
+terrain:
+  max_level_gap_m: 25           # PLACEHOLDER: a terrain triangle with a longer side
+                                # has no levels under it. It is left out where it
+                                # opens onto the edge of the survey; a gap shut in by
+                                # surveyed ground is interpolated across. Set it above
+                                # the widest spacing of the survey's level grid
 
 classification:
   layer_map: "layer-map.yaml"   # confirmed mapping for this job
@@ -63,6 +70,9 @@ tolerances:
   solid_overlap_m: 0.001        # interpenetration deeper than this is a clash
   curve_chord_m: 0.01           # max sag when arcs and circles are segmented;
                                 # design value, no published anchor
+  contour_check_min_share: 0.90 # PLACEHOLDER: with contours_use "check", the share
+                                # of comparison points where the terrain is within
+                                # half the contour interval of the contour's level
 
 validation:
   holdout_fraction: 0.2         # share of spot levels withheld from the build

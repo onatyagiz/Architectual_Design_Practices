@@ -13,7 +13,11 @@ Three things set the level of a line:
   marked level at all, it is laid on the terrain built from everything else.
 - A placed line (fence, hedge, boundary) and anything on a draped layer is
   laid on the finished terrain and changes nothing in it.
-- A wall, retaining wall or kerb puts both its faces into the terrain.
+- A retaining wall puts both its faces into the terrain, each at the level of
+  the ground on its own side.
+- A wall or kerb is laid on the finished terrain like a placed line. Its
+  faces would take their levels from the terrain, so putting them in changes
+  the triangles and not the ground; `wall_faces_in_terrain` puts them in.
 
 A building is not a solid. Its outline is a lifted outline, the terrain
 inside it is cut away, and the ground inside is one flat level: the lowest
@@ -39,7 +43,7 @@ from .params import Params
 from .tin import Constraints, PointStore, Tin
 
 LIFTED_OUTLINE = {"building", "road", "paving", "step", "bank"}   # outline goes into the terrain
-THICK_STITCHED = {"wall", "retaining_wall", "kerb"}  # both faces go into the terrain
+THICK_STITCHED = {"wall", "retaining_wall", "kerb"}  # both faces can go into the terrain
 PLACED_LINES = {"fence", "hedge", "boundary"}
 POLYGON_CLASSES = {"building", "water"}
 HEIGHT_NOTE_HOSTS = {"fence", "hedge", "wall", "retaining_wall"}
@@ -552,7 +556,7 @@ def stitch(feats: list[Feature], base: Tin, store: PointStore, constraints: Cons
             if f.closed and len(f.pieces) > 1 and len(chain) > 1 and chain[0] == chain[-1]:
                 chain.pop()
             f.chain, f.outside = (chain if whole else None), not whole
-        elif f.cls in THICK_STITCHED:
+        elif f.cls == "retaining_wall" or (f.cls in THICK_STITCHED and params.wall_faces_in_terrain):
             dim = "width" if f.cls == "kerb" else "thickness"
             half = f.dims[dim]["value"] / 2
             centre = shapely.LineString(f.plan + ([f.plan[0]] if f.closed else []))

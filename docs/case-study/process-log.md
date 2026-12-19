@@ -328,6 +328,127 @@ visible in a plan view.
 - **The fault was older than the change that exposed it.** It needed a
   drawing with enough stitched lines to produce such a pair.
 
+#### 16. A lighter terrain: walls stop being terrain edges
+
+- **What prompted it:** looking at round 3, the owner found the ground far
+  too finely triangulated around walls and across the interpolated area, and
+  asked for it to be simplified even at the cost of precision at the foot of
+  a wall, to keep the SketchUp model light.
+- **What was measured:** the same job built twice, with and without the two
+  faces of each wall put into the terrain as edges. With them: 12,196
+  terrain points and 24,278 triangles. Without: 1,832 and 3,574. So 85% of
+  the terrain's triangles served only to make wall faces into terrain edges.
+- **Why they carried nothing:** a wall face took its levels from the terrain
+  under it. Putting it in changed the triangles and added no knowledge of the
+  ground. The design had come from the research (an object should share
+  edges with the terrain so that it neither floats nor sinks); a wall laid on
+  the finished terrain meets that aim without the edges.
+- **What was changed:** walls and kerbs are laid on the finished terrain
+  like fences. A retaining wall still goes into the terrain, because the
+  ground differs on its two sides. The old behaviour stays available as a
+  parameter.
+- **Result, round 4 against round 3:**
+
+  | Measure | Round 3 | Round 4 |
+  |---|---|---|
+  | Terrain points | 12,196 | 1,832 |
+  | Terrain triangles | 24,278 | 3,574 |
+  | Of which interpolated | 2,856 | 463 |
+  | Points along walls | 10,715 | 2,915 |
+  | 3D drawing file | 15.9 MB | 7.3 MB |
+  | Contours within half an interval | 94.0% | 94.0% |
+
+- **What it cost:** the two grounds were compared at 76,923 points on a 1 m
+  grid. They agree within 1 mm at 90% of points and within 0.23 m at 99%.
+  700 points differ by more than 0.25 m; 505 of those are within 30 m of one
+  of the levels that are not ground (entry 13), and the largest difference
+  elsewhere is 0.64 m, inside an interpolated gap. Where levels are sparse,
+  which triangles join them decides the ground between them.
+
+#### 17. Reading what a layer holds: the wall labels
+
+- **What prompted it:** the owner pointed out that the wall heights on this
+  survey are not on a layer of their own. They are text on the general label
+  layer, beside the walls, and every new survey may arrange its layers
+  differently.
+- **What the drawing showed:** 35 labels on that layer name a wall or are a
+  bare height. 24 read like "Brick Wall 2mh", 6 read like "Low Wall 83.76m",
+  and 5 carry no number. The walls join into 196 runs; 12 runs carry a
+  label, and those hold 1,436 m of the 2,276 m of wall.
+- **The owner's reading** (D-25): "mh" is the height of the wall above the
+  ground at that spot; "m" alone is the level of the coping, like a spot
+  level. Both give the height of the wall.
+- **How the question was put:** one open question at a time, with the
+  evidence from the drawing beside it. The owner asked for this form.
+- **What it corrected:** entry 12 says no layer of coping levels could be
+  found. There is none; the heights are on a layer shared with every other
+  label. The label layer was already mapped as notes, and no wall took a
+  height from it. Why is the first thing to find out (T-135).
+- **Recorded as work for later:** a report of what each layer holds, for
+  every new survey (T-115); wall heights from labels beside the wall
+  (T-135); levels on the ground layer that are not ground (T-125).
+
+#### 18. The changes had not been evaluated
+
+- **What prompted it:** the owner asked whether every edit made that day had
+  passed through the framework's evaluation. It had not. The changes were
+  checked by the pipeline's own tests and by the measurements in each build
+  log; no round on a real survey had been graded by the evaluator, and the
+  evaluator specification still described the SketchUp-only design from
+  before entry 7.
+- **The owner's decision** (D-24): revise the evaluation and have every
+  change evaluated.
+- **What was done:** the requirements were brought into line with decisions
+  D-01 to D-25 (version 0.3.0: each requirement names its stage, building
+  solids are retired, twelve requirements are new). Two limits moved into
+  the job contract so that they can be graded: the widest gap between levels
+  the terrain may span, and the share of contour points the terrain must
+  match. The evaluator specification is being revised from them by the
+  specification-writing agent. *To be continued in the next entry.*
+
+#### 19. The levels that were not ground, and a stage the framework lacked
+
+- **What prompted it:** the second open question put to the owner. Of the
+  21 levels on the ground layer standing more than 2 m above their
+  neighbours (entry 13), 18 sit at telegraph poles and carry the value of an
+  "Overhead Cable=...m" label nearby. They are cable heights, recorded on the
+  same layer as the ground. Three, in the north, have no label.
+- **The owner's answer was a design, not a choice between the options
+  offered** (D-26, D-27). The survey is loaded and then reviewed. What the
+  drawing makes plain is decided in the review without asking: a cable
+  height is plainly not ground. What it leaves open goes to the user as
+  questions before any modelling. Every parameter and every question has a
+  default chosen by the framework, which the user may change later.
+- **What was built:** a review of the ground levels before modelling. A
+  level is left out when a label within 10 m states the same level under a
+  name and the level stands 1 m or more off the ground around it; the build
+  log lists each one with the reason. A level that stands 2 m or more off
+  the ground with no label becomes a question, with the default that it is
+  kept. All four figures are parameters with those defaults.
+- **A false alarm found by the tests:** the first version judged a level
+  against the median of its neighbours and asked about a corner of the
+  synthetic survey, where the ground climbs steadily to the edge and every
+  neighbour is lower. A level is now judged against both the median of its
+  neighbours and the plane through them, and stands off the ground only as
+  far as the nearer of the two says. With that, the three unlabelled levels
+  in the north of the real survey read as ground on a rising slope, and no
+  question is raised.
+- **Result, round 5 against round 4:**
+
+  | Measure | Round 4 | Round 5 |
+  |---|---|---|
+  | Levels left out as not ground | none | 18 |
+  | Questions raised | none | none |
+  | Contours within half an interval | 94.0% | 97.8% |
+  | Largest difference from a contour | 7.56 m | 0.93 m |
+  | Root mean square difference | 0.53 m | 0.05 m |
+
+  The contour check had carried the same largest difference of about 7.5 m
+  since the first full survey (entry 9). It was these cable heights all
+  along.
+- **Still to build:** the review as a stage of its own, covering more than
+  the ground levels, with a place for the user's answers (T-116).
+
 ## Themes
 
 These are the writer's readings of the events above (written by the
@@ -355,6 +476,17 @@ replaced where they turn out wrong.
   goes on its own layer; a problem is logged rather than hidden.
 - **A fix can expose an older fault.** Entry 15 came from entry 14, and the
   failure in entry 9 only appeared at full scale.
+- **Asked to choose between options, the owner redesigned the stage.** The
+  question about cable heights offered three ways to treat them; the answer
+  set out when the framework decides for itself, when it asks, and that
+  every setting starts from a default (entry 19).
+- **A rule taken from the literature was undone by a measurement.** Sharing
+  edges between walls and terrain was sound in principle and cost 85% of the
+  mesh in practice (entry 16).
+- **The checking that was designed was not the checking that was done.** A
+  day of changes went through tests and build logs while the evaluator the
+  framework was built around stood unused, because the design had moved away
+  from what it could grade (entry 18).
 
 ## Still open
 
@@ -363,13 +495,15 @@ this record raised them.
 
 - Wall tops that follow the coping levels (T-130), and which layer holds
   those levels in the original survey.
-- The 21 levels on the ground layer that stand well above the ground.
+- The survey review covers the ground levels only, and the user's answers
+  to its questions have nowhere to be recorded yet (T-116).
 - A level far from the site still costs the triangulation its precision on
   the site. The points it loses are now reported, not corrected.
 - The requirements and the evaluator specification still describe the
   design before entry 7 (T-160). The scene file has since gained a field for
   interpolated ground that the specification does not know about.
-- The builder and evaluator loop has not been run on a real survey.
+- The builder and evaluator loop has not been run on a real survey. In hand
+  (entry 18).
 
 ## Material to collect for the case study
 

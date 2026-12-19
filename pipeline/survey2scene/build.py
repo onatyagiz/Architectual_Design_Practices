@@ -19,6 +19,7 @@ from .intake import read_survey
 from .layermap import LayerMap, classify
 from .levels import check_interval, compare_with_contours, join_contours, recover, resample
 from .params import Params
+from .review import review_levels
 from .tin import UNREALISED, Constraints, PointStore, Tin, repair_flats, survey_gaps
 
 BUILD_LOG_VERSION = "0.3.0"
@@ -176,6 +177,14 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
         raise StopBuild("holdout", f"holdout.json names {len(withheld - spot_handles)} handle(s) that are not spot levels",
                         "Re-run the evaluator's holdout selector; do not edit holdout.json by hand.")
     used_spots = [s for s in levels.spots if s.handle not in withheld]
+    # look at the levels before modelling: what the drawing makes plain is decided, the rest is asked
+    review = review_levels(used_spots, live, survey.written_factor, params)
+    for s in used_spots:
+        if s.handle in review.not_ground:
+            for handle in filter(None, (s.handle, s.text_handle)):
+                levels.excluded.append({"handle": handle, "reason": review.not_ground[s.handle]})
+    used_spots = [s for s in used_spots if s.handle not in review.not_ground]
+    log["survey_review"] = {"decided": review.decided, "questions": review.questions}
     level_xy = np.array([(s.x, s.y) for s in used_spots]
                         + [p[:2] for c in terrain_contours + levels.breaklines for p in c.points]).reshape(-1, 2)
     spread = np.linalg.svd(level_xy - level_xy.mean(axis=0), compute_uv=False) if len(level_xy) >= 3 else [0.0, 0.0]
@@ -190,7 +199,8 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
     encoding = max(sorted(levels.encodings), key=lambda k: levels.encodings[k])
     stage("levels", contours=len(levels.contours), contours_use=contours_use,
           contours_levelled_from_labels=levels.labelled, spot_levels=len(levels.spots),
-          top_levels=len(levels.tops), withheld=len(withheld),
+          top_levels=len(levels.tops), withheld=len(withheld), not_ground=len(review.not_ground),
+          questions=len(review.questions),
           breaklines=len(levels.breaklines), contours_joined=levels.joins,
           excluded=len(levels.excluded), encodings=dict(sorted(levels.encodings.items())))
 
@@ -242,7 +252,9 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
         used_spots = kept
 
     store = PointStore(tol["level_match_m"])
-    constraints = Constraints(store, params.terrain_max_edge_m, params.terrain_fill_enclosed)
+    # the job contract sets the limit; a contract written before it had the field leaves it to the parameters
+    max_gap = (contract.get("terrain") or {}).get("max_level_gap_m", params.terrain_max_edge_m)
+    constraints = Constraints(store, max_gap, params.terrain_fill_enclosed)
     for c in terrain_contours:
         pts = resample(c.points, c.closed, params.contour_resample_m)
         constraints.add_chain([store.add(x, y, z, "contour") for x, y, z in pts], 2, c.closed)
@@ -276,18 +288,18 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
     if flat_left:
         problems.append(f"{flat_left} flat terrain triangle(s) could not be given a slope")
     if final.stretched:
-        problems.append(f"{final.stretched} triangle(s) with a side longer than {params.terrain_max_edge_m:g} m "
+        problems.append(f"{final.stretched} triangle(s) with a side longer than {max_gap:g} m "
                         "have no levels under them and are left out of the terrain")
     # ground in a gap that the measured levels shut in is interpolated, however small its triangles are
     plan = np.column_stack([store.x, store.y])
-    bridged = np.nonzero(final.bridging | survey_gaps(store, params.terrain_max_edge_m)(plan[final.tris].mean(axis=1))
+    bridged = np.nonzero(final.bridging | survey_gaps(store, max_gap)(plan[final.tris].mean(axis=1))
                          if len(final.tris) else [])[0]
     bridged_area = 0.0
     if len(bridged):
         p = plan[final.tris[bridged]]
         bridged_area = float(np.abs((p[:, 1, 0] - p[:, 0, 0]) * (p[:, 2, 1] - p[:, 0, 1])
                                     - (p[:, 2, 0] - p[:, 0, 0]) * (p[:, 1, 1] - p[:, 0, 1])).sum() / 2)
-        problems.append(f"{len(bridged)} triangle(s) lie in gaps more than {params.terrain_max_edge_m:g} m across "
+        problems.append(f"{len(bridged)} triangle(s) lie in gaps more than {max_gap:g} m across "
                         f"that surveyed ground shuts in; {bridged_area:.0f} m2 of ground there is interpolated "
                         "between the levels around each gap, not surveyed")
     if contours_use == "check" and levels.contours:
