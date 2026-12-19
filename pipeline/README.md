@@ -21,6 +21,7 @@ Without installing, put the package on the path instead:
 
 | Command | Purpose |
 |---|---|
+| `run --job DIR [--survey FILE]` | Prepare the contract, propose a layer map, then build and export the next delivery round as `round-N/build/model.dxf` |
 | `describe <file>` | What any job file is and how to read it, as JSON |
 | `tiles <pdf-or-image>` | Cut a sheet into pieces small enough to look at in full detail |
 | `inspect <survey>` | Layers, blocks, units, extent and level encodings of a drawing |
@@ -28,6 +29,13 @@ Without installing, put the package on the path instead:
 | `confirm-map --job DIR [--assign LAYER=class]` | Record the confirmation, save the surveyor profile |
 | `build --job DIR --round N --kind validation\|delivery` | Write `scene.json` and `build-log.json` |
 | `export-dxf --job DIR --round N` | Write the scene as `model.dxf`, a 3D drawing in the survey's own units and coordinates |
+
+For a new job, `survey2scene run --job "North Site"` looks for one DXF or
+DWG in the job folder or its `input` subfolder. Use `--survey` with an
+absolute or job-relative path to select one. Check the printed contract
+values and rerun. Review the proposal, run `confirm-map` with your choices,
+then rerun for the DXF. Each review returns 2, delivery returns 0 and an
+error returns 1. An existing contract determines the survey on later runs.
 
 `build` exits 0 when the scene is written, 2 when it stopped and a person has
 to act (the build log says why and what to do), 1 on an error.

@@ -46,7 +46,7 @@ def spot_positions() -> list[tuple[float, float]]:
 
 def make_survey(path: Path, *, shift=(0.0, 0.0), scale=1.0, insunits=6, levels="3d",
                 broken=False, off_interval=False, extra_unknown=0, written_scale=None,
-                contour_elevation=True, contour_labels=False, stage1=False) -> dict:
+                contour_elevation=True, contour_labels=False, stage1=False, stray=None) -> dict:
     """Write a survey DXF. Returns facts the tests need (handles by role).
 
     `scale` multiplies the geometry and `written_scale` the numbers written as
@@ -55,7 +55,9 @@ def make_survey(path: Path, *, shift=(0.0, 0.0), scale=1.0, insunits=6, levels="
     `contour_labels` writes each contour's level beside it on its own layer.
     `stage1` adds a path with a level marked at every vertex, wall-top levels,
     a drain line, annotation with a fence height, and a path that runs far
-    outside the survey."""
+    outside the survey. `stray` is a drawing position, not moved by `shift`,
+    at which a short fence line is left behind, as a block or a title-block
+    line is often left at the drawing origin of a survey on a national grid."""
     wscale = scale if written_scale is None else written_scale
     doc = ezdxf.new("R2010")
     doc.header["$INSUNITS"] = insunits
@@ -181,6 +183,11 @@ def make_survey(path: Path, *, shift=(0.0, 0.0), scale=1.0, insunits=6, levels="
         f["fence_note"] = msp.add_text("CBF 1.25H", dxfattribs={"layer": "ANNOT", "insert": P(40, 2.6)}).dxf.handle
         f["plain_note"] = msp.add_text("GRASS", dxfattribs={"layer": "ANNOT", "insert": P(20, 40)}).dxf.handle
         f["stray_path"] = poly([(70, 50), (75, 55), (130, 110)], "PATH-EDGE")
+
+    if stray is not None:
+        sx, sy = stray
+        f["stray"] = msp.add_lwpolyline([(sx * scale, sy * scale), ((sx + 5.0) * scale, sy * scale)],
+                                        dxfattribs={"layer": "V-SITE-FENC"}).dxf.handle
 
     info["all_handles"] = [e.dxf.handle for e in msp]
     info["ignored"] = [e.dxf.handle for e in msp if e.dxf.layer in ("TITLE-BLOCK", "LEGEND-TEXT")]

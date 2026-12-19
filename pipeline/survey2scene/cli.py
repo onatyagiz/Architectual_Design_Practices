@@ -1,5 +1,6 @@
 """Command line for the pipeline.
 
+  survey2scene run --job DIR [--survey FILE]   prepare a job or deliver its next DXF
   survey2scene describe <file>             what any job file is and how to read it
   survey2scene tiles <pdf-or-image>        cut a sheet into tiles to look at
   survey2scene inspect <survey>            what is in a survey drawing, as JSON
@@ -15,10 +16,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import Counter
-from pathlib import Path
+from pathlib import Path, PurePath
 
+import jsonschema
 import yaml
 
 from . import StopBuild
@@ -200,6 +203,57 @@ def cmd_confirm(args) -> int:
     return 0
 
 
+def _survey_path(job: PurePath, drawing: PurePath) -> str:
+    """Keep drawings in the job portable, and external paths absolute across drives."""
+    return (drawing.relative_to(job) if drawing.is_relative_to(job) else drawing).as_posix()
+
+
+def _start_job(job: Path, survey: str | None) -> int:
+    if survey:
+        drawing = job / survey
+        if not drawing.exists() and Path(survey).is_file():
+            drawing = Path(survey).resolve()
+        if not drawing.is_file():
+            raise FileNotFoundError(f"Survey not found: {drawing}")
+    else:
+        drawings = [p for folder in (job, job / "input") if folder.is_dir()
+                    for p in folder.iterdir() if p.suffix.lower() in (".dwg", ".dxf") and p.is_file()]
+        if len(drawings) != 1:
+            print(f"Found {len(drawings)} drawings in {job} and its input folder. Specify --survey FILE.")
+            return 2
+        drawing = drawings[0]
+
+    template = REPO_ROOT / "contracts" / "job-contract.template.yaml"
+    data = yaml.safe_load(template.read_text(encoding="utf-8"))
+    data["job_id"] = re.sub("[^a-z0-9-]+", "-", job.name.lower()).lstrip("-") or "job"
+    data["survey"]["file"] = _survey_path(job, drawing.resolve())
+    job.mkdir(parents=True, exist_ok=True)
+    target = job / "contract.yaml"
+    with target.open("x") as stream:
+        yaml.safe_dump(data, stream, sort_keys=False)
+    print(f"Created {target} for {data['survey']['file']}. Check these values before running again:")
+    for key in ("drawing_units", "written_units", "contour_interval_m", "contours_use"):
+        print(f"  {key}: {json.dumps(data['survey'][key])}")
+    return 2
+
+
+def cmd_run(args) -> int:
+    job = Path(args.job).resolve()
+    if not (job / "contract.yaml").exists():
+        return _start_job(job, args.survey)
+
+    contract = load_contract(job)
+    mapping = job / contract["classification"]["layer_map"]
+    if not mapping.exists() or not mapping.stat().st_size or LayerMap.load(mapping).data.get("confirmed") is not True:
+        cmd_propose(args)
+        print(f'After review: survey2scene confirm-map --job "{job}" [--assign "LAYER=class"]')
+        return 2
+
+    rounds = (int(p.name[6:]) for p in job.glob("round-*") if p.is_dir() and p.name[6:].isdigit())
+    args.round = max(rounds, default=0) + 1
+    return cmd_build(args) or cmd_export_dxf(args)
+
+
 def cmd_build(args) -> int:
     params = load_params(Path(args.params) if args.params else None)
     log = run(Path(args.job), args.round, args.kind, params, args.accept_unclassified)
@@ -214,6 +268,11 @@ def cmd_build(args) -> int:
     print(f"  features: {log['features_per_class']}")
     print(f"  assumed dimensions: {len(log['assumed_dimensions'])}, problems: {len(log['problems'])}, "
           f"not built: {log['unclassified_share']:.1%} of entities")
+    if args.command == "run":
+        for dimension, count in Counter(d.rsplit(":", 1)[-1] for d in log["assumed_dimensions"]).items():
+            print(f"  assumed {dimension}: {count}")
+        for row in log["unclassified"]:
+            print(f"  not built on {row['layer']}: {row['count']} {row['reasons']}")
     return 0
 
 
@@ -235,6 +294,12 @@ def cmd_export_dxf(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="survey2scene", description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("run", help="prepare a job or build and export the next delivery round")
+    p.add_argument("--job", required=True, type=Path)
+    p.add_argument("--survey", help="drawing for a new contract (absolute or relative to the job)")
+    p.set_defaults(func=cmd_run, profile=None, params=None, accept_unclassified=False,
+                   kind="delivery", out=None, units=None)
 
     p = sub.add_parser("describe", help="say what a file is and how to read it, as JSON")
     p.add_argument("file")
@@ -289,7 +354,7 @@ def main(argv: list[str] | None = None) -> int:
     except StopBuild as stop:
         print(f"STOPPED at {stop.stage}: {stop.reason}\nAction: {stop.action}", file=sys.stderr)
         return 2
-    except RuntimeError as err:   # a reader library that is not installed
+    except (RuntimeError, OSError, ValueError, yaml.YAMLError, jsonschema.ValidationError) as err:
         print(str(err), file=sys.stderr)
         return 1
 

@@ -1,6 +1,6 @@
 [project]
 name = "survey2scene"
-version = "0.1.0"
+version = "0.2.0"
 description = "Turns a 2D survey DXF into a scene file for the SketchUp site-model extension"
 requires-python = ">=3.11"
 dependencies = [

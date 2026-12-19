@@ -121,6 +121,7 @@ until T-001 is done.
 | T-141 | The ZWCAD command or commands the user runs. Check every function used against ZWCAD as well as AutoCAD. | D-01, D-11 | Q-02, T-006 |
 | T-142 | First full run on the Test Area survey, compared with the output of the present fast workflow on the same drawing. | First real survey | T-002, T-101 to T-141 |
 | T-143 | Run the second survey when it arrives, including the comparison in T-004. | Owner | T-142 |
+| T-144 | Add `survey2scene run` for contract review, layer confirmation and delivery DXF export. Share the project guide and `survey-to-dxf` skill across agents and test the workflow and skill copies. | D-03, D-05, D-11 | T-110, T-140 |
 
 ### 1F. Checks that need no SketchUp
 

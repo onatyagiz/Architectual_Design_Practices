@@ -267,6 +267,48 @@ def test_survey_far_from_origin_is_moved_and_offset_round_trips(make_job):
         assert abs(z(x + 400000.0 - ox, y + 300000.0 - oy) - level) <= 0.001
 
 
+def test_a_stray_line_at_the_drawing_origin_does_not_keep_the_site_far_away(make_job):
+    """A survey on a national grid with something left at the drawing origin
+    builds the same terrain as the same survey drawn at the origin."""
+    near = make_job("near")
+    far = make_job("far", shift=(368000.0, 132000.0), stray=(0.0, -215000.0))
+    assert near.build() == 0 and far.build() == 0
+    a, b = near.scene(), far.scene()
+    ox, oy, _oz = b["origin_offset"]
+    assert abs(ox - 368040) <= 40 and abs(oy - 132030) <= 30   # on the site, not at the stray line
+    assert next(s for s in far.log()["stages"] if s["stage"] == "origin")["origin_from"] == "levels"
+    v = np.array(b["terrain"]["vertices"])
+    assert np.hypot(v[:, 0], v[:, 1]).max() < 1000
+    assert len(b["terrain"]["vertices"]) == len(a["terrain"]["vertices"])
+    assert len(b["terrain"]["triangles"]) == len(a["terrain"]["triangles"])
+    terrain = next(s for s in far.log()["stages"] if s["stage"] == "terrain")
+    assert terrain["constraint_segments_not_edges"] == 0 and terrain["points_not_triangulated"] == 0
+    assert terrain == next(s for s in near.log()["stages"] if s["stage"] == "terrain")
+    z = sampler(b)
+    for x, y, level in [s for s in far.info["spots"].values() if not indoors(s[0], s[1])]:
+        assert abs(z(x + 368000.0 - ox, y + 132000.0 - oy) - level) <= 0.001
+
+
+def test_the_scene_holds_only_the_points_the_terrain_uses(built):
+    _job, scene, log = built
+    used = {i for t in scene["terrain"]["triangles"] for i in t}
+    assert used == set(range(len(scene["terrain"]["vertices"])))
+    assert next(s for s in log["stages"] if s["stage"] == "terrain")["vertices"] == len(used)
+
+
+def test_problems_are_also_summarised_by_what_they_say(make_job):
+    job = make_job(stage1=True, assign=("MISC-STUFF=ignore", "PATH-EDGE=draped", "LEVELS-PATH=spot_level",
+                                        "LEVELS-COPING=top_level", "DRAIN-RUN=draped", "ANNOT=ignore"))
+    assert job.build() == 0
+    log = job.log()
+    summary = log["problem_summary"]
+    assert sum(row["count"] for row in summary) == len(log["problems"])
+    assert [row["count"] for row in summary] == sorted((row["count"] for row in summary), reverse=True)
+    for row in summary:
+        assert not any(ch.isdigit() for ch in row["message"])
+        assert 1 <= len(row["examples"]) <= 3 and all(e in log["problems"] for e in row["examples"])
+
+
 def test_millimetre_drawing_gives_the_same_scene(make_job):
     metres = make_job("m")
     mm = make_job("mm", scale=1000.0, insunits=4, contract={"survey.written_units": "mm"})

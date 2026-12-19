@@ -5,6 +5,12 @@ The terrain is a conforming Delaunay triangulation: constraint segments
 edge of the Delaunay triangulation of all points. This needs only an
 unconstrained triangulator, so it runs on scipy with no copyleft or
 non-commercial dependency.
+
+The triangulator works in double precision on the squares of the coordinates,
+so it is given coordinates measured from the middle of the points, never the
+survey's own. At national-grid distances it cannot tell points a few
+millimetres apart from one another, leaves them out, and every constraint
+ending on one of them is then split without end.
 """
 
 from __future__ import annotations
@@ -16,10 +22,28 @@ import shapely
 from scipy.spatial import Delaunay, cKDTree
 from shapely.strtree import STRtree
 
+from . import StopBuild
+
 SNAP = 1e-4          # metres; points closer than this in plan are one point
 MIN_AREA = 1e-10     # square metres; smaller triangles are dropped
 RANK = {"derived": 0, "repair": 0, "hard": 1, "contour": 2, "spot": 3, "breakline": 4}
 MEASURED = {"contour", "spot", "breakline"}
+# why a constraint segment was given up, as the build log words it
+UNREALISED = {
+    "short": "shorter than the snapping distance",
+    "omitted": "ending on a point the triangulation cannot tell apart from its neighbour",
+    "rounds": "still not a terrain edge when the rounds of splitting ran out",
+}
+
+
+def triangulate(xy: np.ndarray) -> tuple[Delaunay, np.ndarray]:
+    """Delaunay triangulation of the points about their own middle.
+
+    Returns the triangulation and the middle it was computed about: a position
+    is looked up in the triangulation at `position - middle`. The median is
+    used so that one stray point does not move the middle off the site."""
+    middle = np.median(xy, axis=0)
+    return Delaunay(xy - middle), middle
 
 
 class PointStore:
@@ -63,7 +87,9 @@ class Constraints:
         self.max_edge = max_edge                     # see Tin
         self.leaf: dict[tuple[int, int], int] = {}   # undivided segment -> priority
         self.split: dict[tuple[int, int], int] = {}  # divided segment -> dividing point
-        self.unrealised: list[tuple[int, int]] = []
+        self.unrealised: list[tuple[tuple[int, int], str]] = []   # (segment, key of UNREALISED)
+        self.split_points = 0                        # points added by conform(), over all calls
+        self.rounds = 0                              # rounds of splitting, over all calls
         self.crossing_conflicts = 0
 
     @staticmethod
@@ -168,38 +194,63 @@ class Constraints:
                     self._divide(cur, end, m)
                     cur = m
 
-    def conform(self, max_rounds: int) -> "Tin":
-        """Split segments at their midpoints until all are Delaunay edges."""
+    def conform(self, max_rounds: int, max_split_points: int | None = None) -> "Tin":
+        """Split segments at their midpoints until all are Delaunay edges.
+
+        A segment that cannot become an edge is given up and listed in
+        `unrealised` with the reason: it is too short to split, it ends on a
+        point the triangulator left out (splitting cannot help, and would
+        only add more such points), or the rounds ran out. The build stops
+        when splitting has added more than `max_split_points` points over
+        all calls, because splitting is then not converging."""
         store = self.store
         self.node()
-        self.unrealised = []
-        dropped: set[tuple[int, int]] = set()
-        for _ in range(max_rounds):
-            tri = Delaunay(store.xy())
+        given_up: dict[tuple[int, int], str] = {}
+        rounds = 0
+        while True:
+            tri, middle = triangulate(store.xy())
             n = len(store)
+            left_out = set(tri.coplanar[:, 0].tolist())
             s = np.sort(tri.simplices, axis=1).astype(np.int64)
             edges = np.unique(np.concatenate([s[:, 0] * n + s[:, 1], s[:, 0] * n + s[:, 2], s[:, 1] * n + s[:, 2]]))
-            keys = [k for k in self.leaf if k not in dropped]
+            keys = [k for k in self.leaf if k not in given_up]
             codes = np.array([k[0] * n + k[1] for k in keys], dtype=np.int64)
-            missing = [keys[i] for i in np.nonzero(~np.isin(codes, edges))[0]]
-            if not missing:
+            split = []
+            for a, b in (keys[i] for i in np.nonzero(~np.isin(codes, edges))[0]):
+                if a in left_out or b in left_out:
+                    given_up[(a, b)] = "omitted"
+                elif (store.x[a] - store.x[b]) ** 2 + (store.y[a] - store.y[b]) ** 2 < (4 * SNAP) ** 2:
+                    given_up[(a, b)] = "short"
+                elif rounds == max_rounds:
+                    given_up[(a, b)] = "rounds"
+                else:
+                    split.append((a, b))
+            if not split:
                 break
-            for a, b in missing:
-                ax, ay, bx, by = store.x[a], store.y[a], store.x[b], store.y[b]
-                if (ax - bx) ** 2 + (ay - by) ** 2 < (4 * SNAP) ** 2:
-                    dropped.add((a, b))
-                    continue
+            if max_split_points is not None and self.split_points + len(split) > max_split_points:
+                raise StopBuild(
+                    "terrain",
+                    f"splitting constraint lines into terrain edges has added {self.split_points} points and "
+                    f"{len(split)} segments are still not edges; the limit is {max_split_points}, the number "
+                    "of points that fills budgets.max_faces",
+                    "The splitting is not converging. Look in the survey for lines drawn twice or almost on "
+                    "top of each other, or for levels far away from the site, and build again.",
+                )
+            rounds += 1
+            for a, b in split:
+                before = len(store)
                 kind = "hard" if self.leaf[(a, b)] > 0 else "derived"
-                m = store.add((ax + bx) / 2, (ay + by) / 2, (store.z[a] + store.z[b]) / 2, kind)
+                m = store.add((store.x[a] + store.x[b]) / 2, (store.y[a] + store.y[b]) / 2,
+                              (store.z[a] + store.z[b]) / 2, kind)
+                self.split_points += len(store) - before
                 if m in (a, b):
-                    dropped.add((a, b))
+                    given_up[(a, b)] = "short"
                     continue
                 self._divide(a, b, m)
             self.node()
-        else:
-            tri = Delaunay(store.xy())
-        self.unrealised = sorted(dropped)
-        return Tin(store, tri, self.max_edge)
+        self.rounds += rounds
+        self.unrealised = sorted((k, why) for k, why in given_up.items() if k in self.leaf)
+        return Tin(store, tri, middle, self.max_edge)
 
 
 class Tin:
@@ -211,11 +262,13 @@ class Tin:
     a longer side is not terrain: it is left out of the mesh, and a position
     inside it counts as outside the surveyed ground."""
 
-    def __init__(self, store: PointStore, tri: Delaunay, max_edge: float | None = None):
+    def __init__(self, store: PointStore, tri: Delaunay, middle: np.ndarray, max_edge: float | None = None):
         self.store = store
-        self.tri = tri
-        self.xy = tri.points
+        self.tri = tri                  # in coordinates measured from `middle`
+        self.middle = middle
+        self.xy = store.xy()
         self.z = np.array(store.z)
+        self.omitted = sorted(set(tri.coplanar[:, 0].tolist()))   # points the triangulator left out
         t = tri.simplices
         p0, p1, p2 = self.xy[t[:, 0]], self.xy[t[:, 1]], self.xy[t[:, 2]]
         area2 = (p1[:, 0] - p0[:, 0]) * (p2[:, 1] - p0[:, 1]) - (p2[:, 0] - p0[:, 0]) * (p1[:, 1] - p0[:, 1])
@@ -249,7 +302,7 @@ class Tin:
 
     def sample(self, x: float, y: float) -> float | None:
         """Terrain level at a plan position, or None outside the terrain."""
-        s = int(self.tri.find_simplex(np.array([[x, y]]), tol=1e-9)[0])
+        s = int(self.tri.find_simplex(np.array([[x - self.middle[0], y - self.middle[1]]]), tol=1e-9)[0])
         if s < 0 or not self.simplex_ok[s]:
             return None
         i, j, k = self.tri.simplices[s]
