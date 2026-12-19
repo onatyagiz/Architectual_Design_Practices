@@ -7,7 +7,7 @@
 # reports/SketchUp survey to 3D automation.md. Values marked PLACEHOLDER have
 # no published anchor and must be set per project.
 
-contract_version: "0.2.0"
+contract_version: "0.3.0"
 job_id: "job-0001"
 
 survey:
@@ -16,7 +16,12 @@ survey:
   tree_schedule: null           # optional CSV keyed by tree number
   declared_accuracy_band: null  # RICS band letter if the surveyor states one
   drawing_units: null           # m, mm, cm, ft or in; null reads the file header
+  written_units: "m"            # unit of levels and heights written as text. House
+                                # standard: plan in mm, written values in m. With
+                                # null, a drawing that is not in metres stops the build
   contour_interval_m: 0.25
+  contours_use: "build"         # build: contours shape the terrain (sparse spot levels)
+                                # check: built from spot levels, compared with the contours
   vertical_datum: null
   crs_epsg: null
   base_point: null              # {easting: , northing: , elevation: } when known
@@ -32,7 +37,6 @@ classification:
   max_unclassified_share: 0.05  # PLACEHOLDER
 
 defaults:                       # used only when the survey gives no dimension
-  building_height_m: 6.0        # PLACEHOLDER
   wall_height_m: 1.8            # PLACEHOLDER
   wall_thickness_m: 0.215       # PLACEHOLDER
   fence_height_m: 1.8           # PLACEHOLDER
@@ -84,6 +88,9 @@ tags:                           # fixed tag list (REQ-051)
   - "Water"
   - "Boundaries"
   - "Services"
+  - "Steps"
+  - "Banks"
+  - "Draped"
 
 class_tags:                     # feature class -> tag (REQ-051)
   terrain: "Terrain"
@@ -99,6 +106,9 @@ class_tags:                     # feature class -> tag (REQ-051)
   water: "Water"
   boundary: "Boundaries"
   service: "Services"
+  step: "Steps"
+  bank: "Banks"
+  draped: "Draped"                # not modelled; laid on the terrain as drawn
 
 context_entities: []            # model entities allowed without a source
 

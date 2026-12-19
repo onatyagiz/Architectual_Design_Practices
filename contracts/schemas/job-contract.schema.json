@@ -106,6 +106,24 @@
               ]
             }
           }
+        },
+        "written_units": {
+          "description": "Unit of levels and heights written in the drawing as text or attributes. Null is allowed only for a drawing in metres.",
+          "enum": [
+            "m",
+            "mm",
+            "cm",
+            "ft",
+            "in",
+            null
+          ]
+        },
+        "contours_use": {
+          "description": "build: the contours shape the terrain. check: the terrain is built without them and compared with them.",
+          "enum": [
+            "build",
+            "check"
+          ]
         }
       }
     },
@@ -157,7 +175,6 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "building_height_m",
         "wall_height_m",
         "wall_thickness_m",
         "fence_height_m",
@@ -172,7 +189,8 @@
       "properties": {
         "building_height_m": {
           "type": "number",
-          "exclusiveMinimum": 0
+          "exclusiveMinimum": 0,
+          "description": "Not used: a building is an outline with flat ground inside, not a solid."
         },
         "wall_height_m": {
           "type": "number",
@@ -425,6 +443,18 @@
           "minLength": 1
         },
         "service": {
+          "type": "string",
+          "minLength": 1
+        },
+        "step": {
+          "type": "string",
+          "minLength": 1
+        },
+        "bank": {
+          "type": "string",
+          "minLength": 1
+        },
+        "draped": {
           "type": "string",
           "minLength": 1
         }

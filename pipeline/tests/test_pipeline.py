@@ -16,6 +16,11 @@ from make_survey import ground, spot_positions
 SCHEMA = json.loads((ROOT / "contracts" / "schemas" / "scene.schema.json").read_text())
 
 
+def indoors(x, y):
+    """Inside the fixture's building footprint, where the terrain is cut away."""
+    return 10 < x < 22 and 20 < y < 30
+
+
 def sampler(scene):
     """Level of the scene's terrain mesh at a plan position (None outside)."""
     v = np.array(scene["terrain"]["vertices"])
@@ -87,14 +92,21 @@ def test_terrain_passes_through_every_level_used(built):
     job, scene, _log = built
     z = sampler(scene)
     for x, y, level in job.info["spots"].values():
-        assert abs(z(x, y) - level) <= 0.001
+        if indoors(x, y):
+            assert z(x, y) is None   # flat ground inside a building is not terrain
+        else:
+            assert abs(z(x, y) - level) <= 0.001
     for b in scene["terrain"]["breaklines"]:
         for x, y, level in b["points"]:
             assert abs(z(x, y) - level) <= 0.001
 
 
-def test_terrain_is_single_valued_and_faces_up(built):
-    _job, scene, _log = built
+def test_terrain_is_single_valued_and_faces_up(make_job, tmp_path):
+    job = make_job()
+    params = tmp_path / "params.yaml"
+    params.write_text("terrain_max_edge_m: 1000\n")   # keep every triangle of the hull
+    assert job.build("delivery", 1, "--params", str(params)) == 0
+    scene = job.scene()
     v = np.array(scene["terrain"]["vertices"])
     t = np.array(scene["terrain"]["triangles"])
     a, b, c = v[t[:, 0]], v[t[:, 1]], v[t[:, 2]]
@@ -105,7 +117,7 @@ def test_terrain_is_single_valued_and_faces_up(built):
     hp = v[hull.simplices]
     hull_area = np.abs((hp[:, 1, 0] - hp[:, 0, 0]) * (hp[:, 2, 1] - hp[:, 0, 1])
                        - (hp[:, 2, 0] - hp[:, 0, 0]) * (hp[:, 1, 1] - hp[:, 0, 1])).sum() / 2
-    assert abs(area2.sum() / 2 - hull_area) < 1e-3
+    assert abs(area2.sum() / 2 - (hull_area - 12 * 10)) < 1e-3   # less the building footprint
 
 
 def test_no_flat_triangles_outside_level_areas(built):
@@ -163,9 +175,10 @@ def test_dimensions_say_where_they_came_from(built):
     job, scene, log = built
     f = job.info["features"]
     feats = {x["id"]: x for x in scene["features"]}
-    b = feats[f"building-{f['building']}"]
-    assert b["dimensions"]["height"] == {"value": 6.5, "provenance": "measured", "source": f"handle:{f['height_note']}"}
-    assert f["height_note"] in b["source"]["handles"]
+    b = feats[f"building-{f['building']}"]   # an outline with flat ground inside: no height
+    assert set(b["dimensions"]) == {"pad_level"} and b["dimensions"]["pad_level"]["provenance"] == "derived"
+    assert abs(b["dimensions"]["pad_level"]["value"] - min(p[2] for p in b["geometry"]["points"])) < 1e-6
+    assert f["height_note"] in [h for u in scene["unclassified"] for h in u["handles"]]
     wall = feats[f"wall-{f['wall']}"]["dimensions"]
     assert wall["thickness"]["provenance"] == "measured" and wall["thickness"]["value"] == 0.3
     assert wall["height"] == {"value": 1.8, "provenance": "assumed", "source": "contract:defaults.wall_height_m"}
@@ -250,13 +263,13 @@ def test_survey_far_from_origin_is_moved_and_offset_round_trips(make_job):
     v = np.array(scene["terrain"]["vertices"])
     assert np.hypot(v[:, 0], v[:, 1]).max() < 1000
     z = sampler(scene)
-    for x, y, level in list(job.info["spots"].values())[:10]:
+    for x, y, level in [s for s in job.info["spots"].values() if not indoors(s[0], s[1])][:10]:
         assert abs(z(x + 400000.0 - ox, y + 300000.0 - oy) - level) <= 0.001
 
 
 def test_millimetre_drawing_gives_the_same_scene(make_job):
     metres = make_job("m")
-    mm = make_job("mm", scale=1000.0, insunits=4)
+    mm = make_job("mm", scale=1000.0, insunits=4, contract={"survey.written_units": "mm"})
     assert metres.build() == 0 and mm.build() == 0
     a, b = metres.scene(), mm.scene()
     assert b["source"]["drawing_units"] == "mm"
@@ -280,10 +293,11 @@ def test_levels_from_text_and_block_attributes(make_job, encoding, expected):
     scene = job.scene()
     assert next(s for s in job.log()["stages"] if s["stage"] == "levels")["encodings"][expected] == len(job.info["spots"])
     z = sampler(scene)
-    for x, y, level in job.info["spots"].values():
+    outdoors = [s for s in job.info["spots"].values() if not indoors(s[0], s[1])]
+    for x, y, level in outdoors:
         assert abs(z(x, y) - level) <= 0.001
     if encoding == "text":   # marker and text are both accounted for
-        assert len(scene["terrain"]["inputs"]["spot_levels"]) == 2 * len(job.info["spots"])
+        assert len(scene["terrain"]["inputs"]["spot_levels"]) == 2 * len(outdoors)
 
 
 def test_survey_without_levels_stops_and_writes_no_scene(make_job):
@@ -298,7 +312,7 @@ def test_off_interval_contour_is_excluded_and_reported(make_job):
     job = make_job(off_interval=True)
     assert job.build() == 0
     scene = job.scene()
-    assert [e["handle"] for e in scene["excluded_outliers"]] == [job.info["off_interval"]]
+    assert [e["handle"] for e in scene["excluded_outliers"] if "interval" in e["reason"]] == [job.info["off_interval"]]
     assert job.info["off_interval"] not in scene["terrain"]["inputs"]["contours"]
 
 

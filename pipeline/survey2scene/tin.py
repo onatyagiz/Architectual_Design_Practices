@@ -58,8 +58,9 @@ class PointStore:
 class Constraints:
     """Segments that must appear as terrain edges, with a record of every split."""
 
-    def __init__(self, store: PointStore):
+    def __init__(self, store: PointStore, max_edge: float | None = None):
         self.store = store
+        self.max_edge = max_edge                     # see Tin
         self.leaf: dict[tuple[int, int], int] = {}   # undivided segment -> priority
         self.split: dict[tuple[int, int], int] = {}  # divided segment -> dividing point
         self.unrealised: list[tuple[int, int]] = []
@@ -198,11 +199,19 @@ class Constraints:
         else:
             tri = Delaunay(store.xy())
         self.unrealised = sorted(dropped)
-        return Tin(store, tri)
+        return Tin(store, tri, self.max_edge)
 
 
 class Tin:
-    def __init__(self, store: PointStore, tri: Delaunay):
+    """The terrain mesh.
+
+    A Delaunay triangulation fills the convex hull of its points, so across a
+    concave edge of the survey, or out to a stray point, it makes long thin
+    triangles with no levels under them. With `max_edge` set, a triangle with
+    a longer side is not terrain: it is left out of the mesh, and a position
+    inside it counts as outside the surveyed ground."""
+
+    def __init__(self, store: PointStore, tri: Delaunay, max_edge: float | None = None):
         self.store = store
         self.tri = tri
         self.xy = tri.points
@@ -213,16 +222,35 @@ class Tin:
         t = t.copy()
         flip = area2 < 0
         t[flip] = t[flip][:, [0, 2, 1]]              # counter-clockwise: normals point up
-        self.tris = t[np.abs(area2) / 2 > MIN_AREA]
+        ok = np.abs(area2) / 2 > MIN_AREA
+        self.stretched = 0
+        if max_edge:
+            longest = np.maximum.reduce([np.hypot(*(a - b).T) for a, b in ((p0, p1), (p1, p2), (p2, p0))])
+            self.stretched = int((ok & (longest > max_edge)).sum())
+            ok &= longest <= max_edge
+        self.simplex_ok = ok
+        self.tris = t[ok]
         self._edge_tree = None
         self._vertex_tree = None
+
+    def without(self, polygons: list) -> int:
+        """Leave out the triangles whose centre lies inside any of the plan
+        polygons (building footprints). Returns how many were removed."""
+        if not polygons or not len(self.tris):
+            return 0
+        centres = shapely.points(self.xy[self.tris].mean(axis=1))
+        inside = np.zeros(len(self.tris), dtype=bool)
+        for poly in polygons:
+            inside |= shapely.contains(poly, centres)
+        self.tris = self.tris[~inside]
+        return int(inside.sum())
 
     # ---- sampling -------------------------------------------------------
 
     def sample(self, x: float, y: float) -> float | None:
         """Terrain level at a plan position, or None outside the terrain."""
         s = int(self.tri.find_simplex(np.array([[x, y]]), tol=1e-9)[0])
-        if s < 0:
+        if s < 0 or not self.simplex_ok[s]:
             return None
         i, j, k = self.tri.simplices[s]
         (x0, y0), (x1, y1), (x2, y2) = self.xy[i], self.xy[j], self.xy[k]
@@ -255,16 +283,22 @@ class Tin:
         """Lay a plan polyline on the terrain, adding a point at every terrain
         edge it crosses. Returns the 3D points and the count of input points
         that fell outside the terrain."""
+        out, inside = self.drape_flags(pts, closed)
+        return out, sum(1 for flag in inside if not flag)
+
+    def drape_flags(self, pts: list[tuple[float, float]], closed: bool = False) -> tuple[list[tuple], list[bool]]:
+        """As `drape`, but returns for every 3D point whether it lies on the
+        terrain. A point outside it carries the level of the nearest vertex."""
         if self._edge_tree is None:
             self._edges = self.edges()
             a, b = self.xy[self._edges[:, 0]], self.xy[self._edges[:, 1]]
             self._edge_tree = STRtree(shapely.linestrings(np.stack([a, b], axis=1)))
         seq = list(pts) + ([pts[0]] if closed else [])
         out: list[tuple] = []
-        outside = 0
+        flags: list[bool] = []
         for p, q in zip(seq, seq[1:]):
             zp, inside = self.level(p[0], p[1])
-            outside += 0 if inside else 1
+            flags.append(inside)
             out.append((p[0], p[1], zp))
             d = np.array([q[0] - p[0], q[1] - p[1]])
             length = float(np.hypot(*d))
@@ -292,12 +326,13 @@ class Tin:
             for t, z in sorted(hits):
                 if t - last > eps:
                     out.append((p[0] + t * d[0], p[1] + t * d[1], z))
+                    flags.append(True)
                     last = t
         if not closed:
             zq, inside = self.level(seq[-1][0], seq[-1][1])
-            outside += 0 if inside else 1
+            flags.append(inside)
             out.append((seq[-1][0], seq[-1][1], zq))
-        return out, outside
+        return out, flags
 
     # ---- flat triangles -------------------------------------------------
 
@@ -345,7 +380,7 @@ def repair_flats(tin: Tin, constraints: Constraints, neighbours: int, max_step: 
     measured = np.isin(kinds, ["contour", "spot", "breakline"])
     mxy, mz = tin.xy[measured], tin.z[measured]
     if len(mz) == 0:
-        return 0, 0, []
+        return 0, 0, 0, []
     tree = cKDTree(mxy)
     tol = store.level_match
 

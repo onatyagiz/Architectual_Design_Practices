@@ -43,6 +43,28 @@ class Params:
     trunk_max_radius_m: float = 0.75
     # Unit of stem diameter and girth values in block attributes.
     stem_attribute_unit: str = "mm"
+    # A level text is paired with a marker no further away than this.
+    level_text_max_m: float = 2.0
+    # A terrain triangle with a side longer than this has no levels under it
+    # and is left out. It must exceed the widest gap between surveyed levels.
+    terrain_max_edge_m: float = 25.0
+    # A level marker this close to a line gives that line its level there.
+    line_level_snap_m: float = 0.1
+    # A marker closer to the line than this becomes a point of the line itself;
+    # further away, the level is carried to the nearest point of the line and
+    # the marker stays a terrain point of its own.
+    line_level_merge_m: float = 0.01
+    # A line is fixed between two marked levels only when they are no further
+    # apart along it than this. Beyond that the ground around the line says
+    # more about it than a straight slope between two distant levels would.
+    line_level_max_gap_m: float = 20.0
+    # A contour label this close to a contour line gives the line its level.
+    contour_label_max_m: float = 1.0
+    # A height note this close to a fence, hedge or wall gives it its height.
+    height_note_max_m: float = 3.0
+    # Spacing of the points at which the terrain is compared with a contour
+    # that was not used to build it.
+    contour_check_step_m: float = 2.0
 
     def digest(self) -> str:
         payload = {"pipeline_version": __version__, "params": asdict(self)}

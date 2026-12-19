@@ -79,6 +79,10 @@
             "string",
             "null"
           ]
+        },
+        "written_units": {
+          "description": "Unit of the levels and heights written in the drawing as text or attributes.",
+          "type": "string"
         }
       }
     },
@@ -163,7 +167,7 @@
           "type": "boolean"
         },
         "inputs": {
-          "description": "Source handles of the entities used to build the terrain.",
+          "description": "Source handles of the entities used to build the terrain. A contour levelled from a label lists the label too.",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -181,6 +185,33 @@
               "type": "array",
               "items": {
                 "type": "string"
+              }
+            }
+          }
+        },
+        "check_contours": {
+          "description": "Source handles of contours, and of the labels that gave them their level, kept out of the terrain and used to check it.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cutouts": {
+          "description": "Building footprints cut out of the terrain mesh. The ground inside each is flat, at the level given.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "feature",
+              "level"
+            ],
+            "properties": {
+              "feature": {
+                "type": "string"
+              },
+              "level": {
+                "type": "number"
               }
             }
           }
@@ -244,6 +275,65 @@
           }
         }
       }
+    },
+    "top_levels": {
+      "description": "Levels surveyed on top of a feature, such as a wall coping. They never shape the terrain.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "handle",
+          "layer",
+          "point"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "text_handle": {
+            "type": "string"
+          },
+          "layer": {
+            "type": "string"
+          },
+          "point": {
+            "$ref": "#/$defs/point3"
+          }
+        }
+      }
+    },
+    "not_modelled": {
+      "description": "Entities that are classified but not built by design, such as annotation text.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "layer",
+          "count",
+          "handles",
+          "reason"
+        ],
+        "properties": {
+          "layer": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "handles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
     }
   },
   "$defs": {
@@ -270,13 +360,14 @@
         "provenance": {
           "enum": [
             "measured",
-            "assumed"
+            "assumed",
+            "derived"
           ]
         },
         "source": {
-          "description": "Where the value came from: a source entity, a tree schedule cell, or a contract default.",
+          "description": "Where the value came from: a source entity, a tree schedule cell, a contract default, or the terrain.",
           "type": "string",
-          "pattern": "^(handle:.+|schedule:.+:.+|contract:defaults\\..+)$"
+          "pattern": "^(handle:.+|schedule:.+:.+|contract:defaults\\..+|terrain:.+)$"
         }
       }
     },
@@ -309,7 +400,10 @@
             "paving",
             "water",
             "boundary",
-            "service"
+            "service",
+            "step",
+            "bank",
+            "draped"
           ]
         },
         "tag": {
@@ -392,6 +486,10 @@
               "$ref": "#/$defs/measured_value"
             },
             "water_level": {
+              "$ref": "#/$defs/measured_value"
+            },
+            "pad_level": {
+              "description": "Level of the flat ground inside a building outline.",
               "$ref": "#/$defs/measured_value"
             }
           }

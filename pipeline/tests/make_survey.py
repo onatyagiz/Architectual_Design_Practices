@@ -45,8 +45,18 @@ def spot_positions() -> list[tuple[float, float]]:
 
 
 def make_survey(path: Path, *, shift=(0.0, 0.0), scale=1.0, insunits=6, levels="3d",
-                broken=False, off_interval=False, extra_unknown=0) -> dict:
-    """Write a survey DXF. Returns facts the tests need (handles by role)."""
+                broken=False, off_interval=False, extra_unknown=0, written_scale=None,
+                contour_elevation=True, contour_labels=False, stage1=False) -> dict:
+    """Write a survey DXF. Returns facts the tests need (handles by role).
+
+    `scale` multiplies the geometry and `written_scale` the numbers written as
+    text or attributes (default: the same), so a plan in millimetres can carry
+    levels in metres. `contour_elevation=False` draws the contours flat and
+    `contour_labels` writes each contour's level beside it on its own layer.
+    `stage1` adds a path with a level marked at every vertex, wall-top levels,
+    a drain line, annotation with a fence height, and a path that runs far
+    outside the survey."""
+    wscale = scale if written_scale is None else written_scale
     doc = ezdxf.new("R2010")
     doc.header["$INSUNITS"] = insunits
     msp = doc.modelspace()
@@ -56,7 +66,7 @@ def make_survey(path: Path, *, shift=(0.0, 0.0), scale=1.0, insunits=6, levels="
         return ((x + shift[0]) * scale, (y + shift[1]) * scale)
 
     def num(v: float) -> str:
-        return f"{v * scale:.3f}"
+        return f"{v * wscale:.3f}"
 
     tree = doc.blocks.new("TREE")
     tree.add_circle((0, 0), 0.2 * scale)
@@ -77,10 +87,22 @@ def make_survey(path: Path, *, shift=(0.0, 0.0), scale=1.0, insunits=6, levels="
             if broken and major and len(run) > 12:
                 mid = len(run) // 2
                 pieces = [run[: mid - 2], run[mid + 2:]]   # a 2 m gap for a label
-            for piece in pieces:
+            for k, piece in enumerate(pieces):
+                flat = levels == "none" or not contour_elevation
                 e = msp.add_lwpolyline([P(x, y) for x, y in piece], dxfattribs={
-                    "layer": layer, "elevation": 0.0 if levels == "none" else h * scale})
+                    "layer": layer, "elevation": 0.0 if flat else h * scale})
                 info["contours"].append(e.dxf.handle)
+                if contour_labels and k == 0:
+                    # a whole line is labelled at its middle; a broken one in the break, on the line's own course
+                    # the label is small and written along the line, as a surveyor draws it
+                    m = len(piece) // 2
+                    (ax, ay), (bx, by) = (piece[-2], piece[-1]) if len(pieces) > 1 else (piece[m - 1], piece[m])
+                    step = math.hypot(bx - ax, by - ay)
+                    lx, ly = (bx + 0.4 * (bx - ax) / step, by + 0.4 * (by - ay) / step) if len(pieces) > 1 else (bx, by)
+                    t = msp.add_text(f"{h * wscale:.2f}", dxfattribs={
+                        "layer": layer, "insert": P(lx, ly), "height": 0.2 * scale,
+                        "rotation": math.degrees(math.atan2(by - ay, bx - ax))})
+                    info.setdefault("contour_labels", []).append(t.dxf.handle)
         if major:
             msp.add_text(f"{h:.2f}", dxfattribs={"layer": "LEGEND-TEXT", "insert": P(40, (h - 50) / 0.06)})
         h = round(h + INTERVAL, 6)
@@ -101,7 +123,7 @@ def make_survey(path: Path, *, shift=(0.0, 0.0), scale=1.0, insunits=6, levels="
             e = msp.add_point((*P(x, y), 0.0), dxfattribs={"layer": "V-TOPO-SPOT"})
             if levels == "text":
                 px, py = P(x + 0.15, y + 0.1)
-                msp.add_text(num(z), dxfattribs={"layer": "V-TOPO-SPOT", "insert": (px, py)})
+                msp.add_text(num(z), dxfattribs={"layer": "V-TOPO-SPOT", "insert": (px, py), "height": 0.25 * scale})
         info["spots"][e.dxf.handle] = (x, y, z)
 
     def poly(points, layer, closed=False, **attribs):
@@ -110,7 +132,7 @@ def make_survey(path: Path, *, shift=(0.0, 0.0), scale=1.0, insunits=6, levels="
 
     f = info["features"]
     f["building"] = poly([(10, 20), (22, 20), (22, 30), (10, 30)], "V-BLDG-OTLN", True)
-    f["height_note"] = msp.add_text(f"H={6.5 * scale:.2f}", dxfattribs={"layer": "V-BLDG-OTLN", "insert": P(15, 25)}).dxf.handle
+    f["height_note"] = msp.add_text(f"H={6.5 * wscale:.2f}", dxfattribs={"layer": "V-BLDG-OTLN", "insert": P(15, 25)}).dxf.handle
     f["wall"] = poly([(50, 10), (70, 10), (70, 25)], "C-WALL", const_width=0.3 * scale)
     f["retaining_wall"] = poly([(5, 45), (30, 45)], "V-SITE-RTWL")
     f["fence"] = poly([(2, 2), (78, 2), (78, 58)], "V-SITE-FENC")
@@ -138,6 +160,27 @@ def make_survey(path: Path, *, shift=(0.0, 0.0), scale=1.0, insunits=6, levels="
     msp.add_line(P(-5, -5), P(85, -5), dxfattribs={"layer": "TITLE-BLOCK"})
     f["unknown"] = [msp.add_line(P(3 + i, 3), P(4 + i, 4), dxfattribs={"layer": "MISC-STUFF"}).dxf.handle
                     for i in range(1 + extra_unknown)]
+
+    if stage1:
+        def level(x, y, z, layer, dx=0.4, dy=0.3):
+            m = msp.add_point((*P(x, y), 0.0), dxfattribs={"layer": layer})
+            msp.add_text(num(z), dxfattribs={"layer": layer, "insert": P(x + dx, y + dy), "height": 0.25 * scale})
+            return m.dxf.handle
+
+        # a path edge with a level marked on every vertex, 0.3 m above the true ground
+        walk = [(60.0, 30.0), (66.0, 31.0), (72.0, 33.0), (76.0, 37.0)]
+        f["path"] = poly(walk, "PATH-EDGE")
+        info["path_levels"] = [(x, y, ground(x, y) + 0.3) for x, y in walk]
+        for x, y, z in info["path_levels"]:
+            level(x, y, z, "LEVELS-PATH")
+        # wall-top levels; the first is written nearer to a path marker than that marker's own number
+        info["top_levels"] = [(60.1, 30.1, ground(60.1, 30.1) + 2.0), (65.0, 10.0, ground(65.0, 10.0) + 2.0)]
+        level(*info["top_levels"][0], "LEVELS-COPING", dx=0.05, dy=-0.05)
+        level(*info["top_levels"][1], "LEVELS-COPING")
+        f["drain"] = poly([(5, 8), (25, 12)], "DRAIN-RUN")
+        f["fence_note"] = msp.add_text("CBF 1.25H", dxfattribs={"layer": "ANNOT", "insert": P(40, 2.6)}).dxf.handle
+        f["plain_note"] = msp.add_text("GRASS", dxfattribs={"layer": "ANNOT", "insert": P(20, 40)}).dxf.handle
+        f["stray_path"] = poly([(70, 50), (75, 55), (130, 110)], "PATH-EDGE")
 
     info["all_handles"] = [e.dxf.handle for e in msp]
     info["ignored"] = [e.dxf.handle for e in msp if e.dxf.layer in ("TITLE-BLOCK", "LEGEND-TEXT")]

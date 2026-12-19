@@ -3,8 +3,21 @@
 Each classified entity becomes one feature with plan geometry, levels taken
 from the terrain, and dimensions that say whether they were measured or
 assumed. Stitched classes also put their outlines into the terrain as
-constraints, so the object and the ground share edges. The terrain itself is
-never moved to suit a feature, except at retaining walls.
+constraints, so the object and the ground share edges.
+
+Three things set the level of a line:
+
+- A lifted outline (building, road, paving, step, bank) takes the levels the
+  survey marks on it. Between its first and last marked level it is a fixed
+  line in the terrain at those levels. Beyond them, and where it has no
+  marked level at all, it is laid on the terrain built from everything else.
+- A placed line (fence, hedge, boundary) and anything on a draped layer is
+  laid on the finished terrain and changes nothing in it.
+- A wall, retaining wall or kerb puts both its faces into the terrain.
+
+A building is not a solid. Its outline is a lifted outline, the terrain
+inside it is cut away, and the ground inside is one flat level: the lowest
+level on the outline.
 """
 
 from __future__ import annotations
@@ -15,19 +28,23 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
 import shapely
 from scipy.spatial import cKDTree
+from shapely.strtree import STRtree
 
 from .intake import CURVE_TYPES, Entity, ring
-from .levels import resample
+from .levels import Spot, resample
 from .params import Params
 from .tin import Constraints, PointStore, Tin
 
-STITCHED_OUTLINE = {"building", "road", "paving"}   # outline goes into the terrain
+LIFTED_OUTLINE = {"building", "road", "paving", "step", "bank"}   # outline goes into the terrain
 THICK_STITCHED = {"wall", "retaining_wall", "kerb"}  # both faces go into the terrain
 PLACED_LINES = {"fence", "hedge", "boundary"}
 POLYGON_CLASSES = {"building", "water"}
+HEIGHT_NOTE_HOSTS = {"fence", "hedge", "wall", "retaining_wall"}
 HEIGHT_TEXT = re.compile(r"(?i)\b(?:H|HT|HGT|HEIGHT)\s*[=:]?\s*([0-9]+(?:\.[0-9]+)?)")
+HEIGHT_SUFFIX = re.compile(r"(?i)(?<![0-9.])([0-9]+(?:\.[0-9]+)?)\s*m?\s*H(?:IGH)?\b")
 NUMBER = re.compile(r"[-+]?[0-9]+(?:\.[0-9]+)?")
 
 HEIGHT_TAGS = {"HEIGHT", "HT", "H", "HGT"}
@@ -38,7 +55,6 @@ NUMBER_TAGS = {"NO", "NUM", "NUMBER", "TREE", "TREENO", "REF", "ID", "TAG"}
 
 # class -> (dimension, contract default) for dimensions that always exist
 DEFAULT_DIMENSIONS = {
-    "building": [("height", "building_height_m")],
     "wall": [("height", "wall_height_m"), ("thickness", "wall_thickness_m")],
     "retaining_wall": [("height", "wall_height_m"), ("thickness", "wall_thickness_m")],
     "fence": [("height", "fence_height_m"), ("thickness", "fence_thickness_m")],
@@ -64,6 +80,11 @@ class Feature:
     points: list[tuple[float, float, float]] = field(default_factory=list)
     dims: dict[str, dict] = field(default_factory=dict)
     fixed_z: float | None = None
+    # lifted outlines: in order along the line, ("core", terrain point indices) for a
+    # stretch fixed by surveyed levels and ("drape", plan points) for the rest
+    pieces: list[tuple[str, list]] = field(default_factory=list)
+    stations: list[tuple[float, str]] = field(default_factory=list)   # (level, spot handle)
+    outside: bool = False            # part of it lies beyond the surveyed ground
 
 
 @dataclass
@@ -195,12 +216,15 @@ def _trees(ents: list[Entity], schedule: dict, factor: float, params: Params, un
 
 
 def collect(entities: list[Entity], contract: dict, params: Params, factor: float,
-            schedule: dict) -> tuple[list[Feature], list[tuple[Entity, str]], list[str]]:
-    """Turn classified entities into features. Returns features, entities that
-    could not be used (with the reason) and problems for the build log."""
+            schedule: dict) -> tuple[list[Feature], list[tuple[Entity, str]], list[str], list[Entity]]:
+    """Turn classified entities into features. `factor` is metres per written
+    unit. Returns features, entities that could not be used (with the reason),
+    problems for the build log, and the annotations on note layers, which are
+    not modelled by design."""
     defaults = contract["defaults"]
     unused: list[tuple[Entity, str]] = []
     problems: list[str] = []
+    annotations: list[Entity] = []
     feats: list[Feature] = []
     by_class: dict[str, list[Entity]] = {}
     for e in entities:
@@ -212,8 +236,7 @@ def collect(entities: list[Entity], contract: dict, params: Params, factor: floa
         feats.append(f)
         return f
 
-    # buildings and their height notes
-    notes = []
+    # buildings: an outline only (no solid, so no height)
     for e in by_class.get("building", []):
         if e.dxftype in CURVE_TYPES:
             plan, closed = _outline(e, params.close_gap_m)
@@ -221,32 +244,20 @@ def collect(entities: list[Entity], contract: dict, params: Params, factor: floa
                 new(e, "polygon", plan, True, True)
             else:
                 unused.append((e, "open outline on a building layer"))
-        elif e.dxftype in ("TEXT", "MTEXT"):
-            notes.append(e)
         else:
             unused.append((e, "not an outline on a building layer"))
-    buildings = [(f, shapely.Polygon(f.plan)) for f in feats if f.cls == "building"]
-    for t in notes:
-        m = HEIGHT_TEXT.search(t.text or "")
-        host = next((f for f, poly in buildings if poly.contains(shapely.Point(t.xy))), None) if m else None
-        if host is None or "height" in host.dims:
-            unused.append((t, "text on a building layer that is not a height note inside an outline"))
-            continue
-        host.dims["height"] = _measured(float(m.group(1)) * factor, f"handle:{t.handle}")
-        host.handles.append(t.handle)
 
     # linear classes
-    for cls in ("wall", "retaining_wall", "kerb", "fence", "hedge", "boundary"):
+    for cls in ("wall", "retaining_wall", "kerb", "fence", "hedge", "boundary", "step", "bank"):
         for e in by_class.get(cls, []):
             if e.dxftype not in CURVE_TYPES or len(ring(e)) < 2:
                 unused.append((e, f"not a line on a {cls} layer"))
                 continue
             plan, closed = _outline(e, params.close_gap_m)
             f = new(e, "polyline", plan, closed, True)
-            if e.const_width:
+            if e.const_width and cls not in ("boundary", "step", "bank"):
                 dim = "width" if cls in ("kerb", "hedge") else "thickness"
-                if cls != "boundary":
-                    f.dims[dim] = _measured(e.const_width, f"handle:{e.handle}")
+                f.dims[dim] = _measured(e.const_width, f"handle:{e.handle}")
 
     # surfaces
     for cls in ("road", "paving"):
@@ -276,28 +287,271 @@ def collect(entities: list[Entity], contract: dict, params: Params, factor: floa
         else:
             unused.append((e, "not a marker on a service layer"))
 
+    # draped layers: laid on the finished terrain as they are drawn
+    for e in by_class.get("draped", []):
+        if e.dxftype in CURVE_TYPES and len(ring(e)) >= 2:
+            plan, closed = _outline(e, params.close_gap_m)
+            new(e, "polyline", plan, closed, True)
+        elif e.dxftype in ("POINT", "INSERT") and e.points:
+            new(e, "point", [e.xy])
+        else:
+            unused.append((e, "not a point or a line on a draped layer"))
+
+    # note layers: never modelled; a height written beside a fence, hedge or wall is read
+    notes: list[tuple[Entity, float]] = []
+    for e in by_class.get("note", []):
+        m = (HEIGHT_SUFFIX.search(e.text) or HEIGHT_TEXT.search(e.text)) if e.text else None
+        if m:
+            notes.append((e, float(m.group(1)) * factor))
+        else:
+            annotations.append(e)
+    hosts = [f for f in feats if f.cls in HEIGHT_NOTE_HOSTS]
+    lines = [shapely.LineString(f.plan + ([f.plan[0]] if f.closed else [])) for f in hosts]
+    candidates = []
+    for ni, (t, _value) in enumerate(notes):
+        wants_hedge = "HEDGE" in t.text.upper()
+        for hi, f in enumerate(hosts):
+            if (f.cls == "hedge") != wants_hedge:
+                continue
+            d = min(float(lines[hi].distance(shapely.Point(a))) for a in (t.anchors or [t.xy]))
+            if d <= params.height_note_max_m:
+                candidates.append((d, t.handle, f.id, ni, hi))
+    used_notes: set[int] = set()
+    used_hosts: set[int] = set()
+    for _d, _th, _fid, ni, hi in sorted(candidates):
+        if ni in used_notes or hi in used_hosts:
+            continue
+        used_notes.add(ni)
+        used_hosts.add(hi)
+        t, value = notes[ni]
+        hosts[hi].dims["height"] = _measured(value, f"handle:{t.handle}")
+        hosts[hi].handles.append(t.handle)
+    for ni, (t, _value) in enumerate(notes):
+        if ni not in used_notes:
+            unused.append((t, "height note with no fence, hedge or wall beside it"))
+
     for f in feats:
         _fill_defaults(f, defaults)
-    return feats, unused, problems
+    return feats, unused, problems, annotations
+
+
+def lift_lines(feats: list[Feature], spots: list[Spot], spot_index: dict[str, int], store: PointStore,
+               constraints: Constraints, params: Params, problems: list[str], level_match: float) -> None:
+    """Before the first triangulation: give every lifted outline the levels the
+    survey marks on it, and fix into the terrain each stretch that runs between
+    two marked levels.
+
+    A level marker within `line_level_snap_m` of the line marks a level at the
+    nearest point of the line. Between two marked levels no further apart
+    along the line than `line_level_max_gap_m`, the line rises or falls evenly
+    and becomes a fixed line in the terrain. Where the marked levels are
+    further apart, or there is only one, nothing is known about the line in
+    between that the surrounding ground does not say better, so that stretch
+    is laid on the terrain later, in `stitch`.
+
+    Each feature gets `pieces`: in order along the line, ("core", terrain
+    point indices) for a fixed stretch and ("drape", plan points) for the rest."""
+    spots = [s for s in spots if s.handle in spot_index]
+    if not spots:
+        return
+    pts = shapely.points([(s.x, s.y) for s in spots])
+    tree = STRtree(pts)
+    snap, merge, max_gap = params.line_level_snap_m, params.line_level_merge_m, params.line_level_max_gap_m
+    for f in feats:
+        if f.cls not in LIFTED_OUTLINE or len(f.plan) < 2:
+            continue
+        line = shapely.LineString(f.plan + ([f.plan[0]] if f.closed else []))
+        length = float(line.length)
+        if length <= merge:
+            continue
+        found = []
+        for i in sorted(tree.query(line, predicate="dwithin", distance=snap).tolist()):
+            at = float(line.project(pts[i]))
+            if f.closed and length - at < merge:
+                at = 0.0
+            found.append((at, float(line.distance(pts[i])), spots[i].handle, i))
+        found.sort()
+        stations: list[tuple[float, float, str, int]] = []
+        for st in found:
+            if stations and st[0] - stations[-1][0] <= merge:
+                if abs(spots[st[3]].z - spots[stations[-1][3]].z) > level_match:
+                    problems.append(f"{f.id}: two different levels are marked at one place on the line; "
+                                    "the nearer marker is used")
+                if st[1] < stations[-1][1]:
+                    stations[-1] = st
+                continue
+            stations.append(st)
+        n = len(stations)
+        if n < 2:
+            continue
+        # which neighbouring marked levels are close enough to fix the line between them
+        linked = [stations[i + 1][0] - stations[i][0] <= max_gap for i in range(n - 1)]
+        wraps = f.closed and (length - stations[-1][0] + stations[0][0]) <= max_gap
+        if not any(linked) and not wraps:
+            continue
+        f.stations = [(spots[i].z, h) for _at, _d, h, i in stations]
+
+        # plan vertices by chainage
+        vertices, chainage = [], 0.0
+        for k, (x, y) in enumerate(f.plan):
+            if k:
+                chainage += math.dist(f.plan[k - 1], (x, y))
+            vertices.append((chainage, x, y))
+
+        def station_point(st) -> tuple[float, float, int | None]:
+            a, d, _h, i = st
+            if d <= merge:   # the marker is on the line: it is the line's own point
+                return spots[i].x, spots[i].y, spot_index[spots[i].handle]
+            q = line.interpolate(a)
+            return float(q.x), float(q.y), None
+
+        def core(run: list[int], closing: bool = False) -> list[int]:
+            """Terrain points for the stretch through stations `run` (indices)."""
+            at = [stations[i][0] for i in run]
+            zs = [spots[stations[i][3]].z for i in run]
+            if closing:   # the whole loop: levels are periodic along it
+                span = lambda c: True
+                level = lambda c: float(np.interp(c, at, zs, period=length))
+            else:
+                at = list(np.unwrap(np.array(at) * 2 * math.pi / length) * length / (2 * math.pi)) if f.closed else at
+                lo, hi = at[0], at[-1]
+                span = lambda c: lo < c < hi
+                level = lambda c: float(np.interp(c, at, zs))
+            items = []
+            for i, a in zip(run, at):
+                x, y, index = station_point(stations[i])
+                items.append((a, x, y, float(spots[stations[i][3]].z), index, True))
+            marks = np.array(at)
+            for c, x, y in vertices:
+                for cc in ((c, c + length, c - length) if f.closed and not closing else (c,)):
+                    if span(cc) and float(np.abs(marks - cc).min()) > merge:
+                        items.append((cc, x, y, level(cc), None, False))
+            items.sort(key=lambda it: it[0])
+            return [index if index is not None else store.add(x, y, z, "spot" if marked else "hard")
+                    for _a, x, y, z, index, marked in items]
+
+        def between(a0: float, a1: float) -> list[tuple[float, float]]:
+            """Plan points of the line from chainage a0 to a1 (a1 may pass the end of a closed line)."""
+            out = [tuple(line.interpolate(a0 % length if f.closed else a0).coords[0])]
+            for c, x, y in vertices + ([(c + length, x, y) for c, x, y in vertices] if f.closed else []):
+                if a0 + merge < c < a1 - merge:
+                    out.append((x, y))
+            out.append(tuple(line.interpolate(a1 % length if f.closed else a1).coords[0]))
+            return out
+
+        if f.closed and all(linked) and wraps:
+            chain = core(list(range(n)), closing=True)
+            constraints.add_chain(chain, 3, True)
+            f.pieces = [("core", chain)]
+            continue
+        # runs of stations joined by short gaps; on a closed line start after a long gap
+        order = list(range(n))
+        gaps = linked + [wraps]
+        if f.closed:
+            start = next(i for i in range(n) if not gaps[i - 1])
+            order = order[start:] + order[:start]
+            gaps = gaps[start:] + gaps[:start]
+        runs, run = [], [order[0]]
+        for pos in range(1, n):
+            if gaps[pos - 1]:
+                run.append(order[pos])
+            else:
+                runs.append(run)
+                run = [order[pos]]
+        runs.append(run)
+        pieces: list[tuple[str, list]] = []
+        cursor = None if f.closed else 0.0           # chainage reached so far
+        first_at = None
+        for run in runs:
+            a0, a1 = stations[run[0]][0], stations[run[-1]][0]
+            if f.closed and cursor is not None and a0 < cursor:
+                a0, a1 = a0 + length, a1 + length
+            if a1 < a0:
+                a1 += length
+            if first_at is None:
+                first_at = a0
+            if cursor is not None and a0 - cursor > merge:
+                pieces.append(("drape", between(cursor, a0)))
+            if len(run) > 1:
+                chain = core(run)
+                constraints.add_chain(chain, 3, False)
+                pieces.append(("core", chain))
+                cursor = a1
+            else:
+                cursor = a0 if cursor is None else cursor   # a lone level fixes nothing; keep draping
+                if cursor == a0 and not pieces:
+                    first_at = a0
+        end = (first_at + length) if f.closed else length
+        if end - cursor > merge:
+            pieces.append(("drape", between(cursor, end)))
+        if any(kind == "core" for kind, _ in pieces):
+            f.pieces = pieces
+        else:
+            f.stations = []
 
 
 def stitch(feats: list[Feature], base: Tin, store: PointStore, constraints: Constraints,
            params: Params, problems: list[str]) -> list[Breakline]:
-    """Put stitched outlines and wall faces into the terrain as constraints."""
-    breaklines: list[Breakline] = []
+    """Put stitched outlines and wall faces into the terrain as constraints.
 
-    def add_draped(plan, closed: bool, who: str) -> list[int]:
-        pts, outside = base.drape(plan, closed)
-        if outside:
-            problems.append(f"{who}: {outside} point(s) lie outside the surveyed terrain; "
-                            "their level is copied from the nearest terrain point")
-        chain = [store.add(x, y, z, "derived") for x, y, z in pts]
-        constraints.add_chain(chain, 0, closed)
-        return chain
+    Only the part of a line that lies on surveyed ground goes into the
+    terrain. A line that runs on beyond the survey is kept as a feature, but
+    the terrain is not stretched out to reach it."""
+    breaklines: list[Breakline] = []
+    beyond: set[str] = set()
+
+    def add_draped(plan, closed: bool, who: str) -> tuple[list[list[int]], bool]:
+        """Lay a plan line on the base terrain and constrain the runs that lie
+        on it. Returns the runs and whether the whole line lies on it."""
+        if len(plan) < 2:
+            return [], True
+        pts, inside = base.drape_flags(plan, closed)
+        seq = list(zip(pts, inside))
+        if closed:
+            seq.append(seq[0])
+        runs: list[list[int]] = []
+        run: list[int] = []
+        whole = True
+        for (p, p_in), (q, q_in) in zip(seq, seq[1:]):
+            on_ground = p_in and q_in and base.sample((p[0] + q[0]) / 2, (p[1] + q[1]) / 2) is not None
+            if not on_ground:
+                whole = False
+                if len(run) > 1:
+                    runs.append(run)
+                run = []
+                continue
+            if not run:
+                run = [store.add(p[0], p[1], p[2], "derived")]
+            run.append(store.add(q[0], q[1], q[2], "derived"))
+        if len(run) > 1:
+            runs.append(run)
+        if whole and closed and runs:
+            runs = [runs[0][:-1]]
+        for r in runs:
+            constraints.add_chain(r, 0, closed and whole)
+        if not whole and who not in beyond:
+            beyond.add(who)
+            problems.append(f"{who}: part of it lies beyond the surveyed ground; that part is not put into the "
+                            "terrain and takes the level of the nearest terrain point")
+        return runs, whole
 
     for f in feats:
-        if f.cls in STITCHED_OUTLINE:
-            f.chain = add_draped(f.plan, f.closed, f.id)
+        if f.cls in LIFTED_OUTLINE:
+            if not f.pieces:
+                runs, whole = add_draped(f.plan, f.closed, f.id)
+                f.chain, f.outside = (runs[0] if whole and runs else None), not whole
+                continue
+            chain: list[int] = []
+            whole = True
+            for kind, part in f.pieces:
+                if kind == "drape":
+                    runs, ok = add_draped(part, False, f.id)
+                    whole &= ok and bool(runs)
+                    part = runs[0] if ok and runs else []
+                chain += [i for i in part if not chain or i != chain[-1]]
+            if f.closed and len(f.pieces) > 1 and len(chain) > 1 and chain[0] == chain[-1]:
+                chain.pop()
+            f.chain, f.outside = (chain if whole else None), not whole
         elif f.cls in THICK_STITCHED:
             dim = "width" if f.cls == "kerb" else "thickness"
             half = f.dims[dim]["value"] / 2
@@ -310,7 +564,8 @@ def stitch(feats: list[Feature], base: Tin, store: PointStore, constraints: Cons
                     continue
                 plan = [(x, y) for x, y in edge.coords]
                 if f.cls != "retaining_wall":
-                    breaklines.append(Breakline("soft", f.handles, add_draped(plan, False, f.id)))
+                    runs, _whole = add_draped(plan, False, f.id)
+                    breaklines.extend(Breakline("soft", f.handles, r) for r in runs)
                     continue
                 # each face takes its level from the ground on its own side
                 chain = []
@@ -339,7 +594,7 @@ def finish(feats: list[Feature], final: Tin, store: PointStore, constraints: Con
             f.points = [(x, y, z)]
         else:
             pts, outside = final.drape(f.plan, f.closed)
-            if outside:
+            if outside and not f.outside:
                 problems.append(f"{f.id}: {outside} point(s) lie outside the surveyed terrain; "
                                 "their level is copied from the nearest terrain point")
             if f.cls == "water":
@@ -348,3 +603,11 @@ def finish(feats: list[Feature], final: Tin, store: PointStore, constraints: Con
             elif f.closed and f.gtype == "polyline":
                 pts = pts + [pts[0]]
             f.points = pts
+        if f.cls == "building":
+            # the ground inside the outline is flat, at the lowest level on the outline
+            if f.stations:
+                z, handle = min(f.stations)
+                f.dims["pad_level"] = _measured(z, f"handle:{handle}")
+            else:
+                f.dims["pad_level"] = {"value": round(min(p[2] for p in f.points), 6), "provenance": "derived",
+                                       "source": "terrain:lowest-level-on-outline"}
