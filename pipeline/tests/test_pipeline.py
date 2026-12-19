@@ -1,0 +1,339 @@
+"""End-to-end tests on synthetic surveys with a known ground surface."""
+
+from __future__ import annotations
+
+import json
+import math
+
+import jsonschema
+import numpy as np
+import pytest
+from scipy.spatial import Delaunay
+
+from conftest import ROOT
+from make_survey import ground, spot_positions
+
+SCHEMA = json.loads((ROOT / "contracts" / "schemas" / "scene.schema.json").read_text())
+
+
+def sampler(scene):
+    """Level of the scene's terrain mesh at a plan position (None outside)."""
+    v = np.array(scene["terrain"]["vertices"])
+    t = np.array(scene["terrain"]["triangles"])
+
+    def z(x, y):
+        a, b, c = v[t[:, 0]], v[t[:, 1]], v[t[:, 2]]
+        det = (b[:, 1] - c[:, 1]) * (a[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (a[:, 1] - c[:, 1])
+        w0 = ((b[:, 1] - c[:, 1]) * (x - c[:, 0]) + (c[:, 0] - b[:, 0]) * (y - c[:, 1])) / det
+        w1 = ((c[:, 1] - a[:, 1]) * (x - c[:, 0]) + (a[:, 0] - c[:, 0]) * (y - c[:, 1])) / det
+        w2 = 1 - w0 - w1
+        hit = np.nonzero((w0 >= -1e-9) & (w1 >= -1e-9) & (w2 >= -1e-9))[0]
+        if not len(hit):
+            return None
+        i = hit[0]
+        return float(w0[i] * a[i, 2] + w1[i] * b[i, 2] + w2[i] * c[i, 2])
+
+    return z
+
+
+def edge_set(scene):
+    t = np.sort(np.array(scene["terrain"]["triangles"]), axis=1)
+    return {tuple(e) for e in np.concatenate([t[:, [0, 1]], t[:, [0, 2]], t[:, [1, 2]]]).tolist()}
+
+
+def vertex_index(scene):
+    return {(round(x, 4), round(y, 4)): i for i, (x, y, _z) in enumerate(scene["terrain"]["vertices"])}
+
+
+def by_class(scene, cls):
+    return [f for f in scene["features"] if f["class"] == cls]
+
+
+@pytest.fixture
+def built(make_job):
+    job = make_job()
+    assert job.build() == 0
+    return job, job.scene(), job.log()
+
+
+def test_scene_validates_and_is_near_the_origin(built):
+    _job, scene, log = built
+    jsonschema.validate(scene, SCHEMA)
+    assert scene["origin_offset"] == [0.0, 0.0, 0.0]
+    assert scene["source"]["elevation_encoding"] == "elevation-property"
+    assert scene["source"]["drawing_units"] == "m"
+    assert log["status"] == "ok" and log["degraded"] is False
+
+
+def test_every_entity_is_accounted_for_exactly_once(built):
+    job, scene, _log = built
+    seen = []
+    for f in scene["features"]:
+        seen += f["source"]["handles"]
+    seen += scene["terrain"]["inputs"]["contours"] + scene["terrain"]["inputs"]["spot_levels"]
+    seen += scene["withheld_levels"] + [e["handle"] for e in scene["excluded_outliers"]]
+    for u in scene["unclassified"]:
+        assert u["count"] == len(u["handles"])
+        seen += u["handles"]
+    breakline_handles = {h for b in scene["terrain"]["breaklines"] for h in b["source_handles"]}
+    feature_handles = {h for f in scene["features"] for h in f["source"]["handles"]}
+    seen += sorted(breakline_handles - feature_handles)
+    assert len(seen) == len(set(seen)), "a handle is listed twice"
+    expected = set(job.info["all_handles"]) - set(job.info["ignored"]) - set(job.info["features"]["unknown"])
+    assert set(seen) == expected
+
+
+def test_terrain_passes_through_every_level_used(built):
+    job, scene, _log = built
+    z = sampler(scene)
+    for x, y, level in job.info["spots"].values():
+        assert abs(z(x, y) - level) <= 0.001
+    for b in scene["terrain"]["breaklines"]:
+        for x, y, level in b["points"]:
+            assert abs(z(x, y) - level) <= 0.001
+
+
+def test_terrain_is_single_valued_and_faces_up(built):
+    _job, scene, _log = built
+    v = np.array(scene["terrain"]["vertices"])
+    t = np.array(scene["terrain"]["triangles"])
+    a, b, c = v[t[:, 0]], v[t[:, 1]], v[t[:, 2]]
+    area2 = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (b[:, 1] - a[:, 1])
+    assert (area2 > 0).all()
+    # the triangles tile the plan without overlap: their area equals the hull area
+    hull = Delaunay(v[:, :2])
+    hp = v[hull.simplices]
+    hull_area = np.abs((hp[:, 1, 0] - hp[:, 0, 0]) * (hp[:, 2, 1] - hp[:, 0, 1])
+                       - (hp[:, 2, 0] - hp[:, 0, 0]) * (hp[:, 1, 1] - hp[:, 0, 1])).sum() / 2
+    assert abs(area2.sum() / 2 - hull_area) < 1e-3
+
+
+def test_no_flat_triangles_outside_level_areas(built):
+    _job, scene, log = built
+    v = np.array(scene["terrain"]["vertices"])
+    t = np.array(scene["terrain"]["triangles"])
+    p = v[t]
+    n = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    flat = int((np.hypot(n[:, 0], n[:, 1]) <= 0.001 * np.abs(n[:, 2])).sum())
+    terrain = next(s for s in log["stages"] if s["stage"] == "terrain")
+    assert terrain["repair_points"] > 0, "the valley fixture must produce flat triangles to repair"
+    assert flat == 0 and scene["terrain"]["level_areas"] == []
+    assert terrain["flat_triangles_not_repaired"] == 0
+    assert terrain["extrapolated_points"] > 0   # the valley floor below the lowest contour
+    # very small sloping triangles still fall within the level-match tolerance; they are reported
+    z = p[:, :, 2]
+    assert terrain["triangles_within_level_match"] == int((z.max(axis=1) - z.min(axis=1) <= 0.001).sum())
+
+
+def test_repaired_valley_follows_the_true_ground(built):
+    _job, scene, _log = built
+    z = sampler(scene)
+    errors = [z(40.0, y) - ground(40.0, y) for y in np.arange(5.0, 55.0, 1.7)]
+    assert max(abs(e) for e in errors) < 0.125      # half the contour interval
+
+
+def test_stitched_outlines_are_terrain_edges(built):
+    _job, scene, _log = built
+    edges, index = edge_set(scene), vertex_index(scene)
+
+    def chain_ok(points, closed):
+        ids = [index[(round(x, 4), round(y, 4))] for x, y, _ in points]
+        for (x, y, z), i in zip(points, ids):
+            assert abs(scene["terrain"]["vertices"][i][2] - z) <= 0.001
+        seq = ids + [ids[0]] if closed else ids
+        return all((min(a, b), max(a, b)) in edges for a, b in zip(seq, seq[1:]) if a != b)
+
+    for cls in ("building", "road", "paving"):
+        for f in by_class(scene, cls):
+            assert chain_ok(f["geometry"]["points"], f["geometry"]["type"] == "polygon"), f["id"]
+    assert len(scene["terrain"]["breaklines"]) == 1 + 2 * 3   # survey breakline; wall, retaining wall, kerb faces
+    for b in scene["terrain"]["breaklines"]:
+        assert chain_ok(b["points"], False)
+
+
+def test_retaining_wall_has_two_hard_breaklines_at_different_levels(built):
+    job, scene, _log = built
+    handle = job.info["features"]["retaining_wall"]
+    pair = [b for b in scene["terrain"]["breaklines"] if b["kind"] == "hard" and handle in b["source_handles"]]
+    assert len(pair) == 2
+    assert abs(pair[0]["points"][0][2] - pair[1]["points"][0][2]) > 0.001
+
+
+def test_dimensions_say_where_they_came_from(built):
+    job, scene, log = built
+    f = job.info["features"]
+    feats = {x["id"]: x for x in scene["features"]}
+    b = feats[f"building-{f['building']}"]
+    assert b["dimensions"]["height"] == {"value": 6.5, "provenance": "measured", "source": f"handle:{f['height_note']}"}
+    assert f["height_note"] in b["source"]["handles"]
+    wall = feats[f"wall-{f['wall']}"]["dimensions"]
+    assert wall["thickness"]["provenance"] == "measured" and wall["thickness"]["value"] == 0.3
+    assert wall["height"] == {"value": 1.8, "provenance": "assumed", "source": "contract:defaults.wall_height_m"}
+    t1 = feats[f"tree-{f['tree_attr']}"]["dimensions"]
+    assert (t1["height"]["value"], t1["crown_diameter"]["value"]) == (12.5, 7.0)
+    t2 = feats[f"tree-{f['tree_schedule']}"]["dimensions"]
+    assert t2["height"] == {"value": 9.0, "provenance": "measured", "source": "schedule:T2:height_m"}
+    assert t2["crown_diameter"]["value"] == 5.0 and t2["stem_diameter"]["value"] == 0.45
+    trunk, canopy = f["tree_circles"]
+    t3 = feats[f"tree-{trunk}"]
+    assert set(t3["source"]["handles"]) == {trunk, canopy}
+    assert t3["dimensions"]["stem_diameter"]["value"] == 0.6 and t3["dimensions"]["crown_diameter"]["value"] == 7.0
+    assert t3["dimensions"]["height"]["provenance"] == "assumed"
+    assumed = {f"{x['id']}:{d}" for x in scene["features"] for d, v in x["dimensions"].items() if v["provenance"] == "assumed"}
+    assert set(log["assumed_dimensions"]) == assumed and f"tree-{trunk}:height" in assumed
+
+
+def test_features_sit_on_the_terrain_and_water_is_level(built):
+    _job, scene, _log = built
+    z = sampler(scene)
+    for f in scene["features"]:
+        if f["class"] in ("water", "retaining_wall"):
+            continue
+        for x, y, level in f["geometry"]["points"]:
+            ground_level = z(x, y)
+            assert ground_level is not None and abs(ground_level - level) <= 0.001, f["id"]
+    water = by_class(scene, "water")[0]
+    assert {p[2] for p in water["geometry"]["points"]} == {50.9}
+    assert water["dimensions"]["water_level"]["provenance"] == "measured"
+
+
+def test_curves_are_segmented_within_the_chord_tolerance(built):
+    _job, scene, _log = built
+    paving = by_class(scene, "paving")[0]["geometry"]["points"]
+    # the bulged side from (30,22) to (30,26) is an arc; its points lie on one circle
+    arc = [p for p in paving if p[0] > 30.0001]
+    assert len(arc) >= 3
+    chord, bulge = 4.0, 0.4
+    radius = chord * (1 + bulge**2) / (4 * bulge)
+    cx = 30.0 - (radius - bulge * chord / 2)
+    for x, y, _ in arc:
+        assert abs(math.hypot(x - cx, y - 24.0) - radius) < 0.011
+
+
+def test_validation_build_withholds_levels_and_measures_real_error(make_job):
+    job = make_job()
+    handles = sorted(job.info["spots"])[::4]
+    (job.path / "holdout.json").write_text(json.dumps({"handles": handles}))
+    assert job.build("validation") == 0
+    scene = job.scene()
+    assert scene["build_kind"] == "validation" and scene["withheld_levels"] == sorted(handles)
+    assert not set(handles) & set(scene["terrain"]["inputs"]["spot_levels"])
+    z = sampler(scene)
+    errors = [z(x, y) - level for h, (x, y, level) in job.info["spots"].items() if h in handles]
+    rmse = math.sqrt(sum(e * e for e in errors) / len(errors))
+    assert rmse <= 0.083 and max(abs(e) for e in errors) <= 0.125
+    # the delivery build uses every level with the same parameters
+    assert job.build("delivery", 2) == 0
+    delivery = job.scene(2)
+    assert delivery["withheld_levels"] == []
+    assert delivery["pipeline_parameters_sha256"] == scene["pipeline_parameters_sha256"]
+
+
+def test_validation_build_stops_without_holdout_file(make_job):
+    job = make_job()
+    assert job.build("validation") == 2
+    assert job.log()["stopped"]["stage"] == "holdout" and not job.scene_path().exists()
+
+
+def test_builds_are_repeatable(make_job):
+    job = make_job()
+    assert job.build() == 0 and job.build("delivery", 2) == 0
+    assert job.scene_path(1).read_bytes() == job.scene_path(2).read_bytes()
+
+
+def test_survey_far_from_origin_is_moved_and_offset_round_trips(make_job):
+    job = make_job(shift=(400000.0, 300000.0))
+    assert job.build() == 0
+    scene = job.scene()
+    ox, oy, oz = scene["origin_offset"]
+    assert (ox, oy, oz) == (400000.0, 300000.0, 0.0) or (ox > 399000 and oy > 299000 and oz == 0.0)
+    v = np.array(scene["terrain"]["vertices"])
+    assert np.hypot(v[:, 0], v[:, 1]).max() < 1000
+    z = sampler(scene)
+    for x, y, level in list(job.info["spots"].values())[:10]:
+        assert abs(z(x + 400000.0 - ox, y + 300000.0 - oy) - level) <= 0.001
+
+
+def test_millimetre_drawing_gives_the_same_scene(make_job):
+    metres = make_job("m")
+    mm = make_job("mm", scale=1000.0, insunits=4)
+    assert metres.build() == 0 and mm.build() == 0
+    a, b = metres.scene(), mm.scene()
+    assert b["source"]["drawing_units"] == "mm"
+    assert len(a["terrain"]["vertices"]) == len(b["terrain"]["vertices"])
+    assert np.allclose(np.array(a["terrain"]["vertices"]), np.array(b["terrain"]["vertices"]), atol=1e-5)
+    da = {f["class"]: f["dimensions"] for f in a["features"] if f["class"] in ("building", "wall")}
+    db = {f["class"]: f["dimensions"] for f in b["features"] if f["class"] in ("building", "wall")}
+    assert {k: {d: v["value"] for d, v in x.items()} for k, x in da.items()} == \
+           {k: {d: v["value"] for d, v in x.items()} for k, x in db.items()}
+
+
+def test_unstated_units_stop_the_build(make_job):
+    job = make_job(insunits=0, confirm=False)
+    assert job.build() == 2
+
+
+@pytest.mark.parametrize("encoding,expected", [("text", "text"), ("attr", "block-attribute")])
+def test_levels_from_text_and_block_attributes(make_job, encoding, expected):
+    job = make_job(levels=encoding)
+    assert job.build() == 0
+    scene = job.scene()
+    assert next(s for s in job.log()["stages"] if s["stage"] == "levels")["encodings"][expected] == len(job.info["spots"])
+    z = sampler(scene)
+    for x, y, level in job.info["spots"].values():
+        assert abs(z(x, y) - level) <= 0.001
+    if encoding == "text":   # marker and text are both accounted for
+        assert len(scene["terrain"]["inputs"]["spot_levels"]) == 2 * len(job.info["spots"])
+
+
+def test_survey_without_levels_stops_and_writes_no_scene(make_job):
+    job = make_job(levels="none")
+    assert job.build() == 2
+    log = job.log()
+    assert log["status"] == "stopped" and log["stopped"]["stage"] == "levels"
+    assert "re-export" in log["stopped"]["action"] and not job.scene_path().exists()
+
+
+def test_off_interval_contour_is_excluded_and_reported(make_job):
+    job = make_job(off_interval=True)
+    assert job.build() == 0
+    scene = job.scene()
+    assert [e["handle"] for e in scene["excluded_outliers"]] == [job.info["off_interval"]]
+    assert job.info["off_interval"] not in scene["terrain"]["inputs"]["contours"]
+
+
+def test_contours_broken_at_labels_are_joined(make_job):
+    job = make_job(broken=True)
+    assert job.build() == 0
+    levels = next(s for s in job.log()["stages"] if s["stage"] == "levels")
+    assert levels["contours_joined"] > 0
+    assert set(job.info["contours"]) == set(job.scene()["terrain"]["inputs"]["contours"])
+
+
+def test_unconfirmed_layer_map_stops_the_build(make_job):
+    job = make_job(confirm=False)
+    assert job.build() == 2
+    assert job.log()["stopped"]["stage"] == "classification"
+
+
+def test_unclassified_ceiling_stops_until_the_user_accepts(make_job):
+    job = make_job(assign=(), extra_unknown=30)
+    assert job.build() == 2
+    log = job.log()
+    assert log["stopped"]["stage"] == "classification"
+    assert log["unclassified"][0]["layer"] == "MISC-STUFF" and log["unclassified"][0]["count"] == 31
+    assert job.build("delivery", 1, "--accept-unclassified") == 0
+    scene = job.scene()
+    assert scene["unclassified"][0]["count"] == 31 and job.log()["unclassified_accepted_by_user"] is True
+
+
+def test_inspect_reports_layers_and_levels(make_job, capsys):
+    from survey2scene.cli import main
+
+    job = make_job(confirm=False)
+    capsys.readouterr()
+    assert main(["inspect", str(job.path / "input" / "survey.dxf")]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["drawing_units"] == "m" and report["levels"]["spot_levels"] == len(spot_positions())
+    assert report["layers"]["V-BLDG-OTLN"]["classes"] == {"building": 2}
+    assert report["layers"]["MISC-STUFF"]["classes"] == {"unresolved": 1}
