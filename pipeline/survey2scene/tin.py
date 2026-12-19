@@ -46,6 +46,45 @@ def triangulate(xy: np.ndarray) -> tuple[Delaunay, np.ndarray]:
     return Delaunay(xy - middle), middle
 
 
+def long_triangles(tri: Delaunay, max_edge: float) -> tuple[np.ndarray, np.ndarray]:
+    """For each triangle: (it has a side longer than `max_edge`, it is such a
+    triangle on the outer edge or reached from there through other such
+    triangles). A long triangle that is not reached is shut in by shorter
+    ones: it spans a gap inside the points."""
+    p = tri.points[tri.simplices]
+    longest = np.maximum.reduce([np.hypot(*(p[:, i] - p[:, j]).T) for i, j in ((0, 1), (1, 2), (2, 0))])
+    long = longest > max_edge
+    outside = long & (tri.neighbors < 0).any(axis=1)
+    frontier = np.nonzero(outside)[0]
+    while len(frontier):
+        near = tri.neighbors[frontier].ravel()
+        near = np.unique(near[near >= 0])
+        frontier = near[long[near] & ~outside[near]]
+        outside[frontier] = True
+    return long, outside
+
+
+def survey_gaps(store: "PointStore", max_edge: float):
+    """A function saying, for plan positions, which lie in a gap in the
+    measured levels that those levels shut in.
+
+    Only measured points are looked at. Points worked out from the terrain,
+    such as those where a wall crosses the gap, do not make the ground there
+    surveyed."""
+    measured = np.array([kind in MEASURED for kind in store.kind])
+    xy = store.xy()[measured]
+    if len(xy) < 3:
+        return lambda positions: np.zeros(len(positions), dtype=bool)
+    tri, middle = triangulate(xy)
+    long, outside = long_triangles(tri, max_edge)
+    gap = np.append(long & ~outside, False)      # the last entry answers a position outside every triangle
+
+    def inside(positions: np.ndarray) -> np.ndarray:
+        return gap[tri.find_simplex(np.asarray(positions) - middle)]
+
+    return inside
+
+
 class PointStore:
     """Terrain points, de-duplicated in plan. A measured level beats a derived one."""
 
@@ -65,6 +104,16 @@ class PointStore:
         key = (round(x / SNAP), round(y / SNAP))
         i = self._index.get(key)
         if i is None:
+            # A point just across the edge of a snapping cell is still the same
+            # point. Two points closer than SNAP each lie "on" any line that
+            # ends at the other, and such lines would divide one another for ever.
+            near = SNAP * SNAP
+            for cx in (key[0] - 1, key[0], key[0] + 1):
+                for cy in (key[1] - 1, key[1], key[1] + 1):
+                    j = self._index.get((cx, cy))
+                    if j is not None and (self.x[j] - x) ** 2 + (self.y[j] - y) ** 2 < near:
+                        i, near = j, (self.x[j] - x) ** 2 + (self.y[j] - y) ** 2
+        if i is None:
             self._index[key] = len(self.x)
             self.x.append(x), self.y.append(y), self.z.append(z), self.kind.append(kind)
             return len(self.x) - 1
@@ -82,9 +131,10 @@ class PointStore:
 class Constraints:
     """Segments that must appear as terrain edges, with a record of every split."""
 
-    def __init__(self, store: PointStore, max_edge: float | None = None):
+    def __init__(self, store: PointStore, max_edge: float | None = None, fill_enclosed: bool = True):
         self.store = store
         self.max_edge = max_edge                     # see Tin
+        self.fill_enclosed = fill_enclosed           # see Tin
         self.leaf: dict[tuple[int, int], int] = {}   # undivided segment -> priority
         self.split: dict[tuple[int, int], int] = {}  # divided segment -> dividing point
         self.unrealised: list[tuple[tuple[int, int], str]] = []   # (segment, key of UNREALISED)
@@ -120,9 +170,19 @@ class Constraints:
         """The chain with every dividing point put back in, in order."""
         seq = chain + [chain[0]] if closed else chain
         out = [seq[0]]
+        most = 2 * len(self.split) + 1     # a segment divided by every recorded division visits no more
         for a, b in zip(seq, seq[1:]):
             stack = [(a, b)]
+            visits = 0
             while stack:
+                visits += 1
+                if visits > most:
+                    raise StopBuild(
+                        "terrain",
+                        f"the divisions of a constraint line near ({self.store.x[a]:.3f}, {self.store.y[a]:.3f}) "
+                        "lead back to themselves",
+                        "This is a fault in the pipeline, not in the survey. Report it with the build log.",
+                    )
                 c, d = stack.pop()
                 m = self.split.get(self._key(c, d))
                 if m is None or c == d:
@@ -158,6 +218,8 @@ class Constraints:
             for p, s in zip(pi.tolist(), si.tolist()):
                 if p in keys[s]:
                     continue
+                if min(np.hypot(*(xy[p] - a[s])), np.hypot(*(xy[p] - b[s]))) < SNAP:
+                    continue        # it is an end of the segment in all but name, not a point along it
                 t = param(s, xy[p][0], xy[p][1])
                 if 0.0 < t < 1.0:
                     cuts[s].append((t, p))
@@ -250,7 +312,7 @@ class Constraints:
             self.node()
         self.rounds += rounds
         self.unrealised = sorted((k, why) for k, why in given_up.items() if k in self.leaf)
-        return Tin(store, tri, middle, self.max_edge)
+        return Tin(store, tri, middle, self.max_edge, self.fill_enclosed)
 
 
 class Tin:
@@ -260,9 +322,17 @@ class Tin:
     concave edge of the survey, or out to a stray point, it makes long thin
     triangles with no levels under them. With `max_edge` set, a triangle with
     a longer side is not terrain: it is left out of the mesh, and a position
-    inside it counts as outside the surveyed ground."""
+    inside it counts as outside the surveyed ground.
 
-    def __init__(self, store: PointStore, tri: Delaunay, middle: np.ndarray, max_edge: float | None = None):
+    That holds for the long triangles that can be reached from the outer edge
+    through other long triangles. Long triangles shut in on every side by
+    surveyed ground span a gap in the survey, such as the ground under a
+    shrubbery. With `fill_enclosed` they stay in the mesh, as ground
+    interpolated between the levels around the gap, and `bridging` marks
+    them so that they are never passed off as surveyed."""
+
+    def __init__(self, store: PointStore, tri: Delaunay, middle: np.ndarray, max_edge: float | None = None,
+                 fill_enclosed: bool = True):
         self.store = store
         self.tri = tri                  # in coordinates measured from `middle`
         self.middle = middle
@@ -277,12 +347,17 @@ class Tin:
         t[flip] = t[flip][:, [0, 2, 1]]              # counter-clockwise: normals point up
         ok = np.abs(area2) / 2 > MIN_AREA
         self.stretched = 0
+        bridging = np.zeros(len(t), dtype=bool)
         if max_edge:
-            longest = np.maximum.reduce([np.hypot(*(a - b).T) for a, b in ((p0, p1), (p1, p2), (p2, p0))])
-            self.stretched = int((ok & (longest > max_edge)).sum())
-            ok &= longest <= max_edge
+            long, outside = long_triangles(tri, max_edge)
+            if not fill_enclosed:
+                outside = long
+            self.stretched = int((ok & outside).sum())
+            bridging = long & ~outside
+            ok &= ~outside
         self.simplex_ok = ok
         self.tris = t[ok]
+        self.bridging = bridging[ok]    # for each triangle of `tris`: it spans a gap in the survey
         self._edge_tree = None
         self._vertex_tree = None
 
@@ -296,6 +371,7 @@ class Tin:
         for poly in polygons:
             inside |= shapely.contains(poly, centres)
         self.tris = self.tris[~inside]
+        self.bridging = self.bridging[~inside]
         return int(inside.sum())
 
     # ---- sampling -------------------------------------------------------

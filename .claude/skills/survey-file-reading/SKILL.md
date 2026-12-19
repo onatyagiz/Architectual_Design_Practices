@@ -9,8 +9,11 @@ Start with one command for any file. It prints JSON saying what the file is
 and how to read it:
 
 ```bash
-PYTHONPATH=pipeline python3 -m survey2scene describe <file>
+survey2scene describe <file>
 ```
+
+`survey2scene` is the program whose path `python3 tools/setup_pipeline.py`
+prints; that script sets up `.venv` when it is missing.
 
 Read that JSON, not the raw file. Measurements come from code; looking at a
 drawing or an image is only for orientation.
@@ -36,8 +39,8 @@ drawing or an image is only for orientation.
   the surveyor needs to re-export instead of reading levels off a picture.
 - A scanned sheet is degraded input. Tile it, show the user, and trace
   together; do not build from it unattended.
-- If a reader library is missing, the command says which one. Install it with
-  `pip install -e 'pipeline[read]'`.
+- If a reader library is missing, the command says which one. Run
+  `python3 tools/setup_pipeline.py`, which installs what is missing.
 - If you are the evaluator: `describe` is for finding your way around a
   file. It is the builder's code, so no verdict may rest on it; measurements
   come from the scripts under `evaluator/`.

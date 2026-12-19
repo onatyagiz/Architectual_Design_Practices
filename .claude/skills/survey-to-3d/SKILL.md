@@ -9,10 +9,18 @@ Run this from the main session. The builder and the evaluator are separate
 subagents so that neither sees the other's reasoning; they talk only through
 files in the job directory.
 
+## Before you start
+
+Run every command yourself, from the repository root. The user is never
+asked to open a terminal, create an environment or run a command. Run
+`python3 tools/setup_pipeline.py` (`python` or `py` on Windows) first: it
+creates `.venv` and installs the pipeline when either is missing, and prints
+the full path of the `survey2scene` program. Give that path to the builder.
+
 ## Steps
 
 1. **Create the job.** Make `jobs/<job-id>/` with `input/` holding the survey
-   file. Copy `contracts/job-contract.template.yaml` to
+   file, or use the folder the user names. Copy `contracts/job-contract.template.yaml` to
    `jobs/<job-id>/contract.yaml`, fill in what the survey states (contour
    interval, surveyor, `survey.drawing_units`, model units), and validate it against
    `contracts/schemas/job-contract.schema.json`. Ask the user only for values

@@ -34,7 +34,11 @@ python3 tools/lint_evaluator_spec.py
 python3 -m pytest pipeline/tests -q
 ```
 
-The pipeline needs `pip install -e 'pipeline[read,test]'` once.
+`python3 tools/setup_pipeline.py` makes the pipeline runnable: it creates
+`.venv`, installs the pipeline when either is missing, and prints the path
+of the `survey2scene` program. Run it yourself before the first pipeline
+command and use `.venv` for the checks above. Do not ask the user to open a
+terminal or create an environment.
 
 ## Environment
 

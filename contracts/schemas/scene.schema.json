@@ -120,6 +120,14 @@
             }
           }
         },
+        "interpolated_triangles": {
+          "description": "Indices into triangles of the faces that span a gap in the survey shut in by surveyed ground. Their surface is interpolated between the levels around the gap; no survey level lies under them.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
         "breaklines": {
           "type": "array",
           "items": {

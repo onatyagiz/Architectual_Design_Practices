@@ -30,7 +30,7 @@ from .intake import UNIT_FACTORS
 
 INSUNITS = {"in": 1, "ft": 2, "mm": 4, "cm": 5, "m": 6}
 UPRIGHT = {"wall": "3D-WALL", "retaining_wall": "3D-WALL", "fence": "3D-FENCE", "hedge": "3D-HEDGE"}
-COLOURS = {"3D-TERRAIN": 8, "3D-WALL": 1, "3D-FENCE": 30, "3D-HEDGE": 3, "3D-BUILDING-OUTLINE": 5,
+COLOURS = {"3D-TERRAIN": 8, "3D-TERRAIN-INTERPOLATED": 150, "3D-WALL": 1, "3D-FENCE": 30, "3D-HEDGE": 3, "3D-BUILDING-OUTLINE": 5,
            "3D-BUILDING-GROUND": 4, "3D-PAVING": 6, "3D-ROAD": 6, "3D-STEP": 2, "3D-BANK": 2,
            "3D-TOP-LEVELS": 1}
 
@@ -73,9 +73,12 @@ def export(scene_path: Path, out_path: Path, units: str | None = None) -> dict:
         return {"layer": layer}
 
     # terrain
+    # ground interpolated across a gap in the survey goes on a layer of its own
     vertices = scene["terrain"]["vertices"]
-    for a, b, c in scene["terrain"]["triangles"]:
-        msp.add_3dface([P(vertices[a]), P(vertices[b]), P(vertices[c])], dxfattribs=on("3D-TERRAIN"))
+    guessed = set(scene["terrain"].get("interpolated_triangles", []))
+    for i, (a, b, c) in enumerate(scene["terrain"]["triangles"]):
+        layer = "3D-TERRAIN-INTERPOLATED" if i in guessed else "3D-TERRAIN"
+        msp.add_3dface([P(vertices[a]), P(vertices[b]), P(vertices[c])], dxfattribs=on(layer))
 
     for f in scene["features"]:
         cls, pts, dims = f["class"], f["geometry"]["points"], f.get("dimensions", {})

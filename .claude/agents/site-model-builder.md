@@ -55,7 +55,8 @@ Everything else is running the pipeline and reading its output.
 ## Commands
 
 Steps 1 to 7 are implemented in `pipeline/`. Run them from the repository
-root with `PYTHONPATH=pipeline python3 -m survey2scene <command>`:
+root with the `survey2scene` program that `python3 tools/setup_pipeline.py`
+prints (it sets up `.venv` when that is missing):
 
 | Command | What it does |
 |---|---|

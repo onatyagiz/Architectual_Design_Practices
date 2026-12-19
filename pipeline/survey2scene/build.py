@@ -19,10 +19,10 @@ from .intake import read_survey
 from .layermap import LayerMap, classify
 from .levels import check_interval, compare_with_contours, join_contours, recover, resample
 from .params import Params
-from .tin import UNREALISED, Constraints, PointStore, Tin, repair_flats
+from .tin import UNREALISED, Constraints, PointStore, Tin, repair_flats, survey_gaps
 
 BUILD_LOG_VERSION = "0.3.0"
-SCENE_VERSION = "0.3.0"
+SCENE_VERSION = "0.4.0"
 # tags for classes a contract written before they existed does not name
 FALLBACK_TAGS = {"step": "Steps", "bank": "Banks", "draped": "Draped"}
 # classes whose entities carry the ground levels: they say where the site is
@@ -242,7 +242,7 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
         used_spots = kept
 
     store = PointStore(tol["level_match_m"])
-    constraints = Constraints(store, params.terrain_max_edge_m)
+    constraints = Constraints(store, params.terrain_max_edge_m, params.terrain_fill_enclosed)
     for c in terrain_contours:
         pts = resample(c.points, c.closed, params.contour_resample_m)
         constraints.add_chain([store.add(x, y, z, "contour") for x, y, z in pts], 2, c.closed)
@@ -278,6 +278,18 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
     if final.stretched:
         problems.append(f"{final.stretched} triangle(s) with a side longer than {params.terrain_max_edge_m:g} m "
                         "have no levels under them and are left out of the terrain")
+    # ground in a gap that the measured levels shut in is interpolated, however small its triangles are
+    plan = np.column_stack([store.x, store.y])
+    bridged = np.nonzero(final.bridging | survey_gaps(store, params.terrain_max_edge_m)(plan[final.tris].mean(axis=1))
+                         if len(final.tris) else [])[0]
+    bridged_area = 0.0
+    if len(bridged):
+        p = plan[final.tris[bridged]]
+        bridged_area = float(np.abs((p[:, 1, 0] - p[:, 0, 0]) * (p[:, 2, 1] - p[:, 0, 1])
+                                    - (p[:, 2, 0] - p[:, 0, 0]) * (p[:, 1, 1] - p[:, 0, 1])).sum() / 2)
+        problems.append(f"{len(bridged)} triangle(s) lie in gaps more than {params.terrain_max_edge_m:g} m across "
+                        f"that surveyed ground shuts in; {bridged_area:.0f} m2 of ground there is interpolated "
+                        "between the levels around each gap, not surveyed")
     if contours_use == "check" and levels.contours:
         def on_terrain(x: float, y: float) -> float | None:
             pt = shapely.Point(x, y)
@@ -316,6 +328,7 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
           triangles_within_level_match=final.within_level_match(),
           crossings_with_two_levels=constraints.crossing_conflicts, decimated=False,
           stretched_triangles_left_out=int(final.stretched), triangles_cut_for_buildings=int(cut),
+          interpolated_triangles=int(len(bridged)), interpolated_area_m2=round(bridged_area, 1),
           levels_inside_buildings=indoors,
           lines_fixed_by_surveyed_levels=sum(1 for f in feats if any(kind == "core" for kind, _ in f.pieces)))
 
@@ -347,6 +360,7 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
         "terrain": {
             "vertices": [[_r(store.x[i]), _r(store.y[i]), _r(store.z[i])] for i in used.tolist()],
             "triangles": scene_index[final.tris].tolist(),
+            "interpolated_triangles": bridged.tolist(),
             "inputs": {
                 "contours": contour_handles if contours_use == "build" else [],
                 "spot_levels": sorted([s.handle for s in used_spots] + text_handles),

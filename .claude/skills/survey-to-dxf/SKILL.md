@@ -3,12 +3,25 @@ name: survey-to-dxf
 description: Convert a DXF or DWG survey into a 3D DXF for ZWCAD or AutoCAD with user review of the contract and layer mapping.
 ---
 
+Run every command yourself, from the repository root, in this session.
+The user is never asked to open a terminal, create an environment or run a
+command: they answer questions and you act on the answers. The job folder
+may be anywhere, including another drive.
+
+Before the first command, run `python3 tools/setup_pipeline.py` (`python` or
+`py` on Windows). It creates `.venv` and installs the pipeline when either
+is missing, and prints the full path of the `survey2scene` program on its
+last line. Use that path wherever these steps say `survey2scene`.
+
 Run `survey2scene run --job "DIR"`. For a new job, add `--survey "FILE"`
 when the user specifies a drawing. Quote paths and substitute actual values.
 
 1. On exit 2 for a new contract, show the four printed settings. Ask the
    user to verify them. Apply only their corrections before the first
-   build and rerun the command.
+   build and rerun the command. When the job already has a contract from
+   an earlier trial, show the survey file it names, those four settings
+   and the default dimensions, one question at a time, and write into
+   `contract.yaml` only what the user states.
 2. On exit 2 for a proposal, show every row in a table with kind, name,
    proposed class, entity count, rule and available level evidence. Ask
    individually about every **CHOOSE A ROLE** layer and every suspect or
@@ -25,5 +38,10 @@ when the user specifies a drawing. Quote paths and substitute actual values.
 4. For other stops, relay the reason and requested action. On exit 1,
    report the error. Never bypass a stop.
 5. On exit 0, report the DXF path, assumed dimensions by type and count,
-   the share not built with affected layers and reasons, and the problem
-   count. Identify user-approved ignored layers separately.
+   the share not built with affected layers and reasons, and the problems
+   by kind from `problem_summary` in the build log. Identify user-approved
+   ignored layers separately.
+6. Then ask what should change. A layer's class goes through
+   `confirm-map`; a survey setting or a default dimension is the user's
+   stated value written into `contract.yaml`. Run again: it builds the
+   next round and keeps the earlier ones.

@@ -48,6 +48,11 @@ class Params:
     # A terrain triangle with a side longer than this has no levels under it
     # and is left out. It must exceed the widest gap between surveyed levels.
     terrain_max_edge_m: float = 25.0
+    # Such triangles are left out only where they open onto the outer edge of
+    # the survey. Where surveyed ground shuts them in on every side they are a
+    # gap in the survey, and the ground is interpolated across it between the
+    # levels around it. False leaves those gaps as holes.
+    terrain_fill_enclosed: bool = True
     # A level marker this close to a line gives that line its level there.
     line_level_snap_m: float = 0.1
     # A marker closer to the line than this becomes a point of the line itself;

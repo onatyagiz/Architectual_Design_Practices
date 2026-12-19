@@ -46,7 +46,7 @@ def spot_positions() -> list[tuple[float, float]]:
 
 def make_survey(path: Path, *, shift=(0.0, 0.0), scale=1.0, insunits=6, levels="3d",
                 broken=False, off_interval=False, extra_unknown=0, written_scale=None,
-                contour_elevation=True, contour_labels=False, stage1=False, stray=None) -> dict:
+                contour_elevation=True, contour_labels=False, stage1=False, stray=None, gap=None) -> dict:
     """Write a survey DXF. Returns facts the tests need (handles by role).
 
     `scale` multiplies the geometry and `written_scale` the numbers written as
@@ -57,7 +57,9 @@ def make_survey(path: Path, *, shift=(0.0, 0.0), scale=1.0, insunits=6, levels="
     a drain line, annotation with a fence height, and a path that runs far
     outside the survey. `stray` is a drawing position, not moved by `shift`,
     at which a short fence line is left behind, as a block or a title-block
-    line is often left at the drawing origin of a survey on a national grid."""
+    line is often left at the drawing origin of a survey on a national grid.
+    `gap` is a box (x0, y0, x1, y1) with no spot levels in it, as under a
+    shrubbery the surveyor could not walk through."""
     wscale = scale if written_scale is None else written_scale
     doc = ezdxf.new("R2010")
     doc.header["$INSUNITS"] = insunits
@@ -115,6 +117,8 @@ def make_survey(path: Path, *, shift=(0.0, 0.0), scale=1.0, insunits=6, levels="
 
     # spot levels
     for x, y in spot_positions():
+        if gap is not None and gap[0] < x < gap[2] and gap[1] < y < gap[3]:
+            continue
         z = ground(x, y)
         if levels == "3d":
             e = msp.add_point((*P(x, y), z * scale), dxfattribs={"layer": "V-TOPO-SPOT"})
