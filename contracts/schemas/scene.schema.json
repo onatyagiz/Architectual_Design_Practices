@@ -1,0 +1,402 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "scene.schema.json",
+  "title": "Scene file",
+  "description": "Neutral hand-off between the pre-processing pipeline and the SketchUp extension. Coordinates are in metres, local to origin_offset. The extension converts to SketchUp's internal units.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "scene_version",
+    "job_id",
+    "build_kind",
+    "units",
+    "origin_offset",
+    "source",
+    "terrain",
+    "features",
+    "pipeline_parameters_sha256"
+  ],
+  "properties": {
+    "scene_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "job_id": {
+      "type": "string"
+    },
+    "build_kind": {
+      "enum": [
+        "validation",
+        "delivery"
+      ]
+    },
+    "units": {
+      "const": "m"
+    },
+    "origin_offset": {
+      "description": "Added to scene coordinates to recover survey coordinates.",
+      "$ref": "#/$defs/point3"
+    },
+    "crs_epsg": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "sha256",
+        "elevation_encoding",
+        "drawing_units"
+      ],
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "elevation_encoding": {
+          "enum": [
+            "3d-geometry",
+            "elevation-property",
+            "block-attribute",
+            "text"
+          ]
+        },
+        "drawing_units": {
+          "type": "string"
+        },
+        "degraded": {
+          "type": "boolean"
+        },
+        "vertical_datum": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "withheld_levels": {
+      "description": "Source handles of spot levels excluded from a validation build.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "terrain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "vertices",
+        "triangles",
+        "inputs"
+      ],
+      "properties": {
+        "vertices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/point3"
+          }
+        },
+        "triangles": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "breaklines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "points"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "hard",
+                  "soft"
+                ]
+              },
+              "source_handles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "points": {
+                "type": "array",
+                "minItems": 2,
+                "items": {
+                  "$ref": "#/$defs/point3"
+                }
+              }
+            }
+          }
+        },
+        "level_areas": {
+          "description": "Polygons the survey declares level; flat triangles are allowed inside them.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 3,
+            "items": {
+              "$ref": "#/$defs/point3"
+            }
+          }
+        },
+        "decimated": {
+          "type": "boolean"
+        },
+        "inputs": {
+          "description": "Source handles of the entities used to build the terrain.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "contours",
+            "spot_levels"
+          ],
+          "properties": {
+            "contours": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "spot_levels": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/feature"
+      }
+    },
+    "unclassified": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "layer",
+          "count",
+          "handles"
+        ],
+        "properties": {
+          "layer": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "handles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "pipeline_parameters_sha256": {
+      "description": "Digest of every pipeline parameter that affects geometry, so a delivery build can be shown to repeat the validation build (REQ-067).",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "excluded_outliers": {
+      "description": "Terrain inputs left out as outliers (REQ-025).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "handle",
+          "reason"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "point3": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "number"
+      }
+    },
+    "measured_value": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "provenance",
+        "source"
+      ],
+      "properties": {
+        "value": {
+          "type": "number"
+        },
+        "provenance": {
+          "enum": [
+            "measured",
+            "assumed"
+          ]
+        },
+        "source": {
+          "description": "Where the value came from: a source entity, a tree schedule cell, or a contract default.",
+          "type": "string",
+          "pattern": "^(handle:.+|schedule:.+:.+|contract:defaults\\..+)$"
+        }
+      }
+    },
+    "feature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "class",
+        "source",
+        "geometry"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "class": {
+          "enum": [
+            "building",
+            "wall",
+            "retaining_wall",
+            "fence",
+            "hedge",
+            "tree",
+            "road",
+            "kerb",
+            "paving",
+            "water",
+            "boundary",
+            "service"
+          ]
+        },
+        "tag": {
+          "type": "string"
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "handles",
+            "layer",
+            "rule",
+            "confidence"
+          ],
+          "properties": {
+            "handles": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            },
+            "layer": {
+              "type": "string"
+            },
+            "rule": {
+              "type": "string"
+            },
+            "confidence": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          }
+        },
+        "geometry": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "points"
+          ],
+          "properties": {
+            "type": {
+              "enum": [
+                "point",
+                "polyline",
+                "polygon"
+              ]
+            },
+            "points": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/point3"
+              }
+            },
+            "follows_terrain": {
+              "type": "boolean"
+            }
+          }
+        },
+        "dimensions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "height": {
+              "$ref": "#/$defs/measured_value"
+            },
+            "thickness": {
+              "$ref": "#/$defs/measured_value"
+            },
+            "width": {
+              "$ref": "#/$defs/measured_value"
+            },
+            "crown_diameter": {
+              "$ref": "#/$defs/measured_value"
+            },
+            "stem_diameter": {
+              "$ref": "#/$defs/measured_value"
+            },
+            "water_level": {
+              "$ref": "#/$defs/measured_value"
+            }
+          }
+        }
+      }
+    }
+  }
+}

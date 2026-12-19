@@ -1,0 +1,31 @@
+[project]
+name = "survey2scene"
+version = "0.1.0"
+description = "Turns a 2D survey DXF into a scene file for the SketchUp site-model extension"
+requires-python = ">=3.11"
+dependencies = [
+    "ezdxf>=1.3",
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "shapely>=2.0",
+    "pyyaml>=6.0",
+    "jsonschema>=4.20",
+]
+
+[project.optional-dependencies]
+# Readers for files other than the survey drawing (survey2scene describe, tiles).
+read = ["pdfplumber>=0.11", "pypdfium2>=4", "openpyxl>=3.1", "pillow>=10", "trimesh>=4"]
+test = ["pytest>=8", "pdfplumber>=0.11", "pypdfium2>=4", "openpyxl>=3.1", "pillow>=10", "trimesh>=4"]
+
+[project.scripts]
+survey2scene = "survey2scene.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["survey2scene"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

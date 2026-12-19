@@ -1,0 +1,107 @@
+# Job contract. Copy to jobs/<job-id>/contract.yaml and fill in before any
+# build. The builder and the evaluator both read this file; neither may change
+# it during a job (REQ-061).
+#
+# Tolerance defaults are proposals anchored to the nearest published figure,
+# not standards. See "Criteria, thresholds and the basis for each" in
+# reports/SketchUp survey to 3D automation.md. Values marked PLACEHOLDER have
+# no published anchor and must be set per project.
+
+contract_version: "0.2.0"
+job_id: "job-0001"
+
+survey:
+  file: "input/survey.dxf"
+  surveyor: ""                  # selects profiles/<surveyor>.yaml when present
+  tree_schedule: null           # optional CSV keyed by tree number
+  declared_accuracy_band: null  # RICS band letter if the surveyor states one
+  drawing_units: null           # m, mm, cm, ft or in; null reads the file header
+  contour_interval_m: 0.25
+  vertical_datum: null
+  crs_epsg: null
+  base_point: null              # {easting: , northing: , elevation: } when known
+
+units: "m"                      # model units; SketchUp stores inches internally
+
+intake:
+  max_origin_distance_m: 1000   # PLACEHOLDER: no vendor threshold exists
+  accept_degraded_pdf: false
+
+classification:
+  layer_map: "layer-map.yaml"   # confirmed mapping for this job
+  max_unclassified_share: 0.05  # PLACEHOLDER
+
+defaults:                       # used only when the survey gives no dimension
+  building_height_m: 6.0        # PLACEHOLDER
+  wall_height_m: 1.8            # PLACEHOLDER
+  wall_thickness_m: 0.215       # PLACEHOLDER
+  fence_height_m: 1.8           # PLACEHOLDER
+  fence_thickness_m: 0.05       # PLACEHOLDER
+  hedge_height_m: 1.5           # PLACEHOLDER
+  hedge_width_m: 0.8            # PLACEHOLDER
+  kerb_width_m: 0.125           # PLACEHOLDER
+  tree_height_m: 8.0            # PLACEHOLDER
+  tree_crown_diameter_m: 5.0    # PLACEHOLDER
+  tree_representation: "2d-face-camera"   # or "3d-low-poly"
+
+tolerances:
+  horizontal_m: 0.001           # geometry is copied, not estimated
+  terrain_fit_m: 0.001          # at levels used in the build, undecimated
+  terrain_decimation_m: 0.10    # twice the height band; band F soft detail
+  terrain_rmse_m: 0.083         # one third of the contour interval
+  terrain_max_error_m: 0.125    # one half of the contour interval
+  grounding_stitched_m: 0.001
+  grounding_placed_m: 0.010     # design value, no published anchor
+  planarity_m: 0.01             # val3dity default
+  normals_deg: 20               # val3dity default
+  level_match_m: 0.001          # two elevations count as equal within this
+  dimension_m: 0.001            # annotated height, width, thickness as built
+  solid_overlap_m: 0.001        # interpenetration deeper than this is a clash
+  curve_chord_m: 0.01           # max sag when arcs and circles are segmented;
+                                # design value, no published anchor
+
+validation:
+  holdout_fraction: 0.2         # share of spot levels withheld from the build
+  holdout_seed: 1
+  min_checkpoints_for_claim: 30 # below this, accuracy is reported as indicative
+
+budgets:                        # PLACEHOLDER: set for the target renderer
+  max_faces: 500000
+  max_edges: 800000
+  max_component_instances: 5000
+  max_materials: 50
+  max_tree_definitions: 6
+
+tags:                           # fixed tag list (REQ-051)
+  - "Terrain"
+  - "Buildings"
+  - "Walls"
+  - "Fences"
+  - "Hedges"
+  - "Trees"
+  - "Roads"
+  - "Paving"
+  - "Water"
+  - "Boundaries"
+  - "Services"
+
+class_tags:                     # feature class -> tag (REQ-051)
+  terrain: "Terrain"
+  building: "Buildings"
+  wall: "Walls"
+  retaining_wall: "Walls"
+  fence: "Fences"
+  hedge: "Hedges"
+  tree: "Trees"
+  road: "Roads"
+  kerb: "Roads"
+  paving: "Paving"
+  water: "Water"
+  boundary: "Boundaries"
+  service: "Services"
+
+context_entities: []            # model entities allowed without a source
+
+process:
+  max_rounds: 3
+  majors_block: false           # true makes major findings block a PASS
