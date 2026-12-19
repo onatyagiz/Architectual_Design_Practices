@@ -55,14 +55,18 @@ followed by exactly these fields, each as `- **Field:** value`:
   that two people writing the script would get the same number.
 - **Threshold:** the comparison (≤, =, 100%) against a contract field written
   as a backticked path such as `tolerances.terrain_rmse_m`. The only numbers
-  you may write directly are 0 and 100%, and only where the requirement says
-  "no", "every" or "all". Every path cited here must also be listed under
-  Contract fields.
+  you may write directly are 0 and 100%, where the requirement says "no",
+  "every" or "all", and small counts the requirement itself states (one
+  terrain mesh, a pair of breaklines). Every path cited here must also be
+  listed under Contract fields.
 - **Basis:** where the threshold comes from. Name the published anchor if one
   exists, or say "design proposal, no published anchor". Do not present a
   proposal as a standard.
-- **Contract fields:** the backticked contract paths the check reads (top-level
-  names such as `units` count), or `none`.
+- **Contract fields:** the backticked contract paths this check reads
+  (top-level names such as `units` count), or `none`. Fields that every check
+  reads through a shared definition are listed once at the top of the
+  Criteria section and not repeated here. Listing a parent such as `defaults`
+  covers its children.
 - **Script:** the path under `evaluator/` that will perform the check. The
   script may not exist yet; you are naming it so the implementer knows what to
   write.
@@ -78,7 +82,9 @@ followed by exactly these fields, each as `- **Field:** value`:
 
 Use short letter-plus-number IDs grouped by category (for example G for
 intake, C completeness, P positional, L logical, T thematic, M budget, X
-process, V visual). Never renumber an existing ID.
+process, V visual). Never renumber an existing ID. In a revision you may
+change a criterion's severity when a requirement change justifies it; say so
+in the changelog.
 
 ## Sections the spec must have
 

@@ -8,9 +8,11 @@ builds the model, the other grades it against the survey.
 ## Status
 
 This is a template. It contains the research, the requirements, the
-contracts between the agents, the agent definitions and the evaluator's
-specification. It does not yet contain the conversion pipeline, the SketchUp
-extension or the audit scripts; those folders describe what belongs in them.
+contracts between the agents, the agent definitions and a draft of the
+evaluator's specification. It does not yet contain the conversion pipeline,
+the SketchUp extension or the audit scripts; those folders describe what
+belongs in them. Nothing here has been run against SketchUp or a real survey.
+Undecided points are listed in [`docs/open-items.md`](docs/open-items.md).
 
 ## The intended workflow
 

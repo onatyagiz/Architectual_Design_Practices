@@ -74,11 +74,14 @@ def blank_code_blocks(text: str) -> str:
     return FENCE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
 
 
-def split_sections(text: str) -> dict[str, str]:
+def split_sections(text: str, problems: list[str]) -> dict[str, str]:
     matches = list(HEADING2.finditer(text))
     sections = {}
     for i, m in enumerate(matches):
         end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        if m.group(1) in sections:
+            problems.append(f"duplicate section: ## {m.group(1)}")
+            continue
         sections[m.group(1)] = text[m.end():end]
     return sections
 
@@ -139,7 +142,10 @@ def lint(root: Path) -> tuple[list[str], list[str]]:
     spec_path = root / "specs" / "evaluator-spec.md"
     if not spec_path.exists():
         return [f"{spec_path} does not exist"], []
-    text = blank_code_blocks(spec_path.read_text(encoding="utf-8"))
+    raw = spec_path.read_text(encoding="utf-8")
+    if len(re.findall(r"^```", raw, re.M)) % 2:
+        problems.append("unclosed code fence (odd number of ``` lines)")
+    text = blank_code_blocks(raw)
     requirements = (root / "specs" / "requirements.md").read_text(encoding="utf-8")
     contract_schema = json.loads(
         (root / "contracts" / "schemas" / "job-contract.schema.json").read_text()
@@ -164,7 +170,7 @@ def lint(root: Path) -> tuple[list[str], list[str]]:
         if not re.search(r"^status: *\S+", front.group(1), re.M):
             problems.append("front matter needs status")
 
-    sections = split_sections(text)
+    sections = split_sections(text, problems)
     for name in REQUIRED_SECTIONS:
         if name not in sections:
             problems.append(f"missing section: ## {name}")
@@ -220,12 +226,14 @@ def lint(root: Path) -> tuple[list[str], list[str]]:
 
         cf = f.get("Contract fields", "")
         declared: set[str] = set()
-        if cf and cf.strip("` ").lower() != "none":
+        if cf and not re.match(r"`?none`?\b", cf.strip(), re.I):
             names = BACKTICKED.findall(cf)
             if not names:
                 problems.append(f"{cid}: Contract fields must be `none` or backticked contract paths")
             for marker, name in names:
-                if marker:
+                if marker and schema_has_path(contract_schema, name):
+                    problems.append(f"{cid}: `{name}` is marked [PROPOSED] but already exists in the schema")
+                elif marker:
                     warnings.append(f"{cid}: contract field `{name}` is proposed, not yet in the schema")
                 elif not schema_has_path(contract_schema, name):
                     problems.append(f"{cid}: contract field `{name}` is not in job-contract.schema.json")
@@ -243,7 +251,8 @@ def lint(root: Path) -> tuple[list[str], list[str]]:
                 "(mark a field that does not exist yet as [PROPOSED])"
             )
         for name in valid + proposed:
-            if name not in declared:
+            parents = {name.rsplit(".", n)[0] for n in range(name.count(".") + 1)}
+            if not parents & declared:
                 problems.append(f"{cid}: Threshold cites `{name}` but Contract fields does not list it")
         if threshold and severity != "advisory":
             if re.match(r"\s*see\b", low):

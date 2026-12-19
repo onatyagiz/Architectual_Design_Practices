@@ -14,7 +14,7 @@ files in the job directory.
 1. **Create the job.** Make `jobs/<job-id>/` with `input/` holding the survey
    file. Copy `contracts/job-contract.template.yaml` to
    `jobs/<job-id>/contract.yaml`, fill in what the survey states (contour
-   interval, surveyor, units), and validate it against
+   interval, surveyor, `survey.drawing_units`, model units), and validate it against
    `contracts/schemas/job-contract.schema.json`. Ask the user only for values
    the survey does not state and the template marks as placeholders that
    matter for this job.
