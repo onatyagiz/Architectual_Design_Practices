@@ -449,6 +449,42 @@ visible in a plan view.
 - **Still to build:** the review as a stage of its own, covering more than
   the ground levels, with a place for the user's answers (T-116).
 
+#### 20. A file SketchUp can open
+
+- **What prompted it:** the owner named it the highest priority: a way to
+  export the model in a format SketchUp reads, to carry on modelling there
+  by hand (D-28).
+- **What was built:** `model.dae`, a COLLADA file, written beside the 3D
+  drawing on every run. What is drawn, and on which layer, now comes from
+  one place, so the drawing and the SketchUp file always hold the same
+  things; the drawing written after that change was compared with the one
+  written before it, entity for entity, and is identical.
+- **Choices made for SketchUp:** the model is in metres and sits at the
+  origin, not at survey coordinates, where SketchUp loses precision; the
+  offset back is reported. Each layer of the drawing is one group, because a
+  group per feature would bring thousands of component definitions. The
+  terrain is one connected surface, with interpolated ground under a
+  material of its own. A surveyed point is drawn as a small cross.
+- **Where the assistant overreached:** SketchUp was installed on the
+  machine, so the assistant started a second copy of it with a script to
+  import the file, check it and save a SketchUp file. The owner, who had
+  SketchUp open with their own work, stopped that: the framework only has to
+  write a file SketchUp can open. The script was removed.
+- **What that leaves unconfirmed:** the file is checked by reading it back,
+  not by opening it in SketchUp. How SketchUp treats its lines and names its
+  groups is not known until the owner imports one.
+
+#### 21. The evaluator gets a model of its own
+
+- **What prompted it:** the owner asked for the evaluator to run on Opus 5.5
+  (D-29).
+- **What changed:** the evaluator's agent definition names that model. The
+  builder and the main session are unchanged, so the model that grades is no
+  longer the one that builds.
+- **Assistant's reading:** this adds to the evaluator's independence, which
+  so far rested on what it may read and write. The owner did not give a
+  reason.
+
 ## Themes
 
 These are the writer's readings of the events above (written by the

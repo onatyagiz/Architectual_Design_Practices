@@ -21,7 +21,7 @@ Without installing, put the package on the path instead:
 
 | Command | Purpose |
 |---|---|
-| `run --job DIR [--survey FILE]` | Prepare the contract, propose a layer map, then build and export the next delivery round as `round-N/build/model.dxf` |
+| `run --job DIR [--survey FILE]` | Prepare the contract, propose a layer map, then build and export the next delivery round as `round-N/build/model.dxf` and `model.dae` |
 | `describe <file>` | What any job file is and how to read it, as JSON |
 | `tiles <pdf-or-image>` | Cut a sheet into pieces small enough to look at in full detail |
 | `inspect <survey>` | Layers, blocks, units, extent and level encodings of a drawing |
@@ -29,6 +29,7 @@ Without installing, put the package on the path instead:
 | `confirm-map --job DIR [--assign LAYER=class]` | Record the confirmation, save the surveyor profile |
 | `build --job DIR --round N --kind validation\|delivery` | Write `scene.json` and `build-log.json` |
 | `export-dxf --job DIR --round N` | Write the scene as `model.dxf`, a 3D drawing in the survey's own units and coordinates |
+| `export-dae --job DIR --round N` | Write the scene as `model.dae`, a COLLADA model that SketchUp opens with File > Import. In metres, at the origin, one group per drawing layer |
 
 For a new job, `survey2scene run --job "North Site"` looks for one DXF or
 DWG in the job folder or its `input` subfolder. Use `--survey` with an

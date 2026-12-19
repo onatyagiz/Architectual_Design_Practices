@@ -55,6 +55,8 @@ until T-001 is done.
 | D-25 | Wall labels on the test-area crop's label layer: a number ending in `mh` is the height of the wall above the ground at that spot; a number ending in `m` alone is the level of the coping, measured from the datum like a spot level. Both give the height of the wall. Answers Q-12. On that drawing 24 labels are heights, 6 are coping levels and 5 carry no number; 12 of the 196 runs of wall carry a label, and those runs hold 1,436 m of the 2,276 m of wall. |
 | D-26 | The framework works in this order: the survey is loaded; the survey is reviewed; what the drawing itself makes plain is decided in that review without asking the user, and written down with its evidence (a level on the ground layer that a label names as an overhead cable is left out, for example); what the drawing leaves open is put to the user as questions before any 3D modelling; then the model is built and evaluated. Answers Q-13. |
 | D-27 | Every parameter and every question has a default that the framework chooses, so that a build never waits for an answer. The user may change a default afterwards. |
+| D-28 | A file SketchUp can open, to carry the model on by hand there, is the highest priority. The pipeline writes one; it does not have to be opened in SketchUp and checked by the framework. |
+| D-29 | The evaluator agent runs on Opus 5.5, set in its agent definition. The builder and the main session keep the session's model. |
 
 ## Open questions for the project owner
 
@@ -67,7 +69,7 @@ until T-001 is done.
 | Q-07 | Treatment and role of the remaining layers of the Test Area survey: `Gate`, `Canopy`, `Control`, `Hatching`, `Overhead`, `SlopeSymbol`, `Service`, and the level layers `LevelsHedge`, `LevelsTree`, `LevelsService`. | T-114 |
 | Q-08 | The meaning of the surveyor's notes: fence notes such as `CBF 1.25H`, `PRF` and `PKT`; `HEDGE 5mH`; tree notes such as `CE 0.19/7`. | T-131, T-132 |
 | Q-09 | Whether client drawings may be committed to the repository. Proposed answer: no; job inputs are ignored by git. | T-003 |
-| Q-10 | Stage 2 hand-off: SketchUp imports the 3D drawing from stage 1, as in the present workflow, or a SketchUp extension reads the scene file. Linked to the SketchUp version to pin (owner decision 1 in `docs/open-items.md`). | Stage 2 |
+| Q-10 | Stage 2 hand-off. For now (D-28) SketchUp imports `model.dae`, written by the pipeline. Still open: whether a SketchUp extension that reads the scene file is wanted later, and the SketchUp version to pin (owner decision 1 in `docs/open-items.md`). | Stage 2 |
 | Q-12 | Answered by D-25. | None |
 | Q-13 | Answered by D-26. On the test-area crop 18 of the 21 levels are overhead cable heights, named by their labels, and are left out. The other three fit the slope of the ground around them and are kept. | None |
 
@@ -135,6 +137,7 @@ until T-001 is done.
 | T-142 | First full run on the Test Area survey, compared with the output of the present fast workflow on the same drawing. | First real survey | T-002, T-101 to T-141 |
 | T-143 | Run the second survey when it arrives, including the comparison in T-004. | Owner | T-142 |
 | T-144 | Add `survey2scene run` for contract review, layer confirmation and delivery DXF export. Share the project guide and `survey-to-dxf` skill across agents and test the workflow and skill copies. | D-03, D-05, D-11 | T-110, T-140 |
+| T-145 | Write the scene as a file SketchUp opens. Done: `survey2scene export-dae` writes `model.dae` (COLLADA), in metres at the origin, one group per drawing layer, the terrain as one surface with interpolated ground under a material of its own; `run` writes it beside the drawing. Not done: the file has not been opened in SketchUp, so how SketchUp treats the lines and the group names is unconfirmed until the owner imports one. | D-28 | T-140 |
 
 ### 1F. Checks that need no SketchUp
 

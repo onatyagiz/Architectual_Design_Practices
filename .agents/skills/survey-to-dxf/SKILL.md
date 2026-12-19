@@ -37,10 +37,13 @@ when the user specifies a drawing. Quote paths and substitute actual values.
    `survey2scene run --job "DIR"` again.
 4. For other stops, relay the reason and requested action. On exit 1,
    report the error. Never bypass a stop.
-5. On exit 0, report the DXF path, assumed dimensions by type and count,
-   the share not built with affected layers and reasons, and the problems
-   by kind from `problem_summary` in the build log. Identify user-approved
-   ignored layers separately.
+5. On exit 0, report the DXF path and the path of `model.dae` beside it
+   (the same model for SketchUp: File > Import, COLLADA; it is in metres at
+   the origin, and the run prints the offset back to survey coordinates),
+   assumed dimensions by type and count, the share not built with affected
+   layers and reasons, the problems by kind from `problem_summary`, and
+   what `survey_review` in the build log decided and asks. Identify
+   user-approved ignored layers separately.
 6. Then ask what should change. A layer's class goes through
    `confirm-map`; a survey setting or a default dimension is the user's
    stated value written into `contract.yaml`. Run again: it builds the
