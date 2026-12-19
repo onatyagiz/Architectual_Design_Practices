@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -18,12 +19,15 @@ from .intake import read_survey
 from .layermap import LayerMap, classify
 from .levels import check_interval, compare_with_contours, join_contours, recover, resample
 from .params import Params
-from .tin import Constraints, PointStore, Tin, repair_flats
+from .tin import UNREALISED, Constraints, PointStore, Tin, repair_flats
 
-BUILD_LOG_VERSION = "0.2.0"
+BUILD_LOG_VERSION = "0.3.0"
 SCENE_VERSION = "0.3.0"
 # tags for classes a contract written before they existed does not name
 FALLBACK_TAGS = {"step": "Steps", "bank": "Banks", "draped": "Draped"}
+# classes whose entities carry the ground levels: they say where the site is
+LEVEL_CLASSES = {"contour_major", "contour_minor", "breakline", "spot_level"}
+EXAMPLES = 3   # full messages kept beside each line of the problem summary
 
 
 def _r(v: float) -> float:
@@ -48,17 +52,30 @@ def _read_holdout(job_dir: Path, contract: dict, kind: str) -> set[str]:
     return set(data["handles"] if isinstance(data, dict) else data)
 
 
-def _terrain(store: PointStore, constraints: Constraints, params: Params, max_step: float) -> tuple[Tin, dict]:
+def _summarise(problems: list[str]) -> list[dict]:
+    """The problems grouped by what they say, with feature ids and numbers
+    taken out, most frequent first. The full messages stay in `problems`."""
+    groups: dict[str, list[str]] = defaultdict(list)
+    for text in problems:
+        key = re.sub(r"^[a-z_]+-[0-9A-Fa-f]+:", lambda m: m.group(0).split("-")[0] + "-#:", text)
+        key = re.sub(r"\(-?\d[^)]*\)(, \(-?\d[^)]*\))*", "(#)", key)
+        groups[re.sub(r"-?\d+(\.\d+)?", "#", key)].append(text)
+    return [{"message": key, "count": len(texts), "examples": texts[:EXAMPLES]}
+            for key, texts in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0]))]
+
+
+def _terrain(store: PointStore, constraints: Constraints, params: Params, max_step: float,
+             max_split_points: int) -> tuple[Tin, dict]:
     """Triangulate, then repair flat triangles until none can be improved."""
     stats = {"repair_points": 0, "extrapolated_points": 0}
-    tin = constraints.conform(params.conform_max_rounds)
+    tin = constraints.conform(params.conform_max_rounds, max_split_points)
     for _ in range(params.flat_repair_passes):
         added, guessed, _unresolved, _areas = repair_flats(tin, constraints, params.flat_repair_neighbours, max_step, params.flat_gradient)
         if not added:
             break
         stats["repair_points"] += added
         stats["extrapolated_points"] += guessed
-        tin = constraints.conform(params.conform_max_rounds)
+        tin = constraints.conform(params.conform_max_rounds, max_split_points)
     return tin, stats
 
 
@@ -130,15 +147,20 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
     live = [e for e in survey.entities if e.cls != "ignore"]
 
     # ---- local origin ---------------------------------------------------
+    # The origin goes to the middle of the levels, which is where the site is.
+    # The corner of everything drawn would follow one stray line or block left
+    # at the drawing origin and leave the site as far away as it was.
     reach = max((math.hypot(p[0], p[1]) for e in live for p in e.points), default=0.0)
     offset = (0.0, 0.0, 0.0)
+    basis = "none"
     if reach > contract["intake"]["max_origin_distance_m"]:
-        xs = [p[0] for e in live for p in e.points]
-        ys = [p[1] for e in live for p in e.points]
-        offset = (float(math.floor(min(xs))), float(math.floor(min(ys))), 0.0)
+        site = [p for e in live if e.cls in LEVEL_CLASSES for p in e.points]
+        basis = "levels" if site else "all entities"
+        site = np.array([p[:2] for p in site or [p for e in live for p in e.points]])
+        offset = (float(math.floor(np.median(site[:, 0]))), float(math.floor(np.median(site[:, 1]))), 0.0)
         for e in survey.entities:
             e.points = [(p[0] - offset[0], p[1] - offset[1], p[2]) for p in e.points]
-    stage("origin", survey_reach_m=_r(reach), origin_offset=list(offset))
+    stage("origin", survey_reach_m=_r(reach), origin_offset=list(offset), origin_from=basis)
 
     # ---- levels ---------------------------------------------------------
     levels = recover(survey.entities, survey.written_factor, params.level_text_max_m,
@@ -232,10 +254,12 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
     spot_index = {s.handle: store.add(s.x, s.y, s.z, "spot") for s in used_spots}
     lift_lines(feats, used_spots, spot_index, store, constraints, params, problems, tol["level_match_m"])
     half_interval = survey_cfg["contour_interval_m"] / 2
-    base, base_stats = _terrain(store, constraints, params, half_interval)
+    # more points than this, added by splitting alone, would fill the face budget (two faces a point)
+    max_split_points = contract["budgets"]["max_faces"] // 2
+    base, base_stats = _terrain(store, constraints, params, half_interval, max_split_points)
 
     feature_breaklines = stitch(feats, base, store, constraints, params, problems)
-    final, final_stats = _terrain(store, constraints, params, half_interval)
+    final, final_stats = _terrain(store, constraints, params, half_interval, max_split_points)
     finish(feats, final, store, constraints, problems)
     cut = final.without(footprints)
     kinds, flat_left, level_tris = store.kind, 0, []
@@ -261,16 +285,31 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
 
         log["contour_check"] = compare_with_contours(levels.contours, on_terrain, params.contour_check_step_m,
                                                      half_interval)
-    for a, b in constraints.unrealised:
-        problems.append(f"a constraint segment near ({store.x[a]:.3f}, {store.y[a]:.3f}) is shorter than the "
-                        "snapping distance and is not a terrain edge")
+    not_edges: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    for segment, why in constraints.unrealised:
+        not_edges[why].append(segment)
+    for why, segments in sorted(not_edges.items()):
+        near = ", ".join(f"({store.x[a]:.3f}, {store.y[a]:.3f})" for a, _b in segments[:EXAMPLES])
+        problems.append(f"{len(segments)} constraint segment(s) {UNREALISED[why]} are not terrain edges, "
+                        f"for example near {near}")
+    if final.omitted:
+        i = final.omitted[0]
+        problems.append(f"{len(final.omitted)} terrain point(s) are too close to another point for the "
+                        f"triangulation to tell them apart and are not in the terrain, for example near "
+                        f"({store.x[i]:.3f}, {store.y[i]:.3f})")
     if store.conflicts:
         problems.append(f"{len(store.conflicts)} point(s) carry two different measured levels; "
                         "the breakline, then the spot level, then the contour is used")
+    # the scene carries only the points the terrain uses: a point in no triangle is not terrain
+    used = np.unique(final.tris)
+    scene_index = np.full(len(store), -1, dtype=np.int64)
+    scene_index[used] = np.arange(len(used))
     faces = int(len(final.tris))
     if faces > contract["budgets"]["max_faces"]:
         problems.append(f"the terrain has {faces} faces, above budgets.max_faces; decimation is not implemented")
-    stage("terrain", vertices=len(store), triangles=faces,
+    stage("terrain", vertices=int(len(used)), triangles=faces, points_not_in_a_triangle=int(len(store) - len(used)),
+          constraint_split_points=constraints.split_points, constraint_split_rounds=constraints.rounds,
+          constraint_segments_not_edges=len(constraints.unrealised), points_not_triangulated=len(final.omitted),
           repair_points=base_stats["repair_points"] + final_stats["repair_points"],
           extrapolated_points=extrapolated,
           flat_triangles_not_repaired=int(flat_left), level_area_triangles=len(level_tris),
@@ -306,8 +345,8 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
         "pipeline_parameters_sha256": params.digest(),
         "withheld_levels": sorted(withheld),
         "terrain": {
-            "vertices": [[_r(x), _r(y), _r(z)] for x, y, z in zip(store.x, store.y, store.z)],
-            "triangles": final.tris.tolist(),
+            "vertices": [[_r(store.x[i]), _r(store.y[i]), _r(store.z[i])] for i in used.tolist()],
+            "triangles": scene_index[final.tris].tolist(),
             "inputs": {
                 "contours": contour_handles if contours_use == "build" else [],
                 "spot_levels": sorted([s.handle for s in used_spots] + text_handles),
@@ -349,6 +388,7 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
         })
         log["assumed_dimensions"] += [f"{f.id}:{d}" for d, v in sorted(f.dims.items()) if v["provenance"] == "assumed"]
     log["problems"] = problems
+    log["problem_summary"] = _summarise(problems)
     log["features_per_class"] = dict(sorted(per_class.items()))
     jsonschema.validate(scene, load_schema("scene"))   # REQ-069
     stage("scene", schema="valid", parameters_sha256=scene["pipeline_parameters_sha256"])

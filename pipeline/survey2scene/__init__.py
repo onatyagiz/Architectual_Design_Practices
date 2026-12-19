@@ -1,6 +1,6 @@
 """Deterministic conversion of a 2D survey drawing into a scene file."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 
 class StopBuild(Exception):
