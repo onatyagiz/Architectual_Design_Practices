@@ -24,10 +24,35 @@ these are the ones that change outcomes or block implementation.
 6. **Delivery builds have no independent accuracy test.** The check that a
    delivery build repeats the validation build relies on a parameter digest
    the builder writes itself.
-7. **Triangulation engine and DWG conversion licences.** See the report's
-   section on the parsing toolchain.
+7. **DWG conversion licence.** The pipeline uses the ODA File Converter when
+   it is installed and otherwise asks for DXF. The triangulation question is
+   settled for now: the pipeline builds a conforming triangulation on scipy,
+   which has a permissive licence.
 8. **Default dimensions and polygon budgets** in the contract template are
    placeholders.
+
+## Found while building the pipeline
+
+- **The flat-triangle test in the evaluator spec (P4) counts very small
+  sloping triangles.** It calls a triangle flat when its vertices differ by
+  no more than `tolerances.level_match_m`, which is true of any triangle a
+  few millimetres across. The pipeline tests slope instead and reports both
+  counts in the build log. The spec should be revised to match, or P4 will
+  fail on sound terrain.
+- **P4 accepts a level area whenever a survey level touches it,** so a
+  builder could declare every flat triangle a level area. The pipeline does
+  not do this; the spec should close the gap.
+- **The spec does not say which handle a level read from text carries.** The
+  pipeline uses the marker's handle and lists the text's handle as a terrain
+  input too.
+- **The scene schema has nowhere to list entities that are classified but
+  not built** (contour labels on a contour layer, text that is not a height
+  note). The pipeline lists them under `unclassified`, which raises the
+  unclassified share. A separate list would be more accurate.
+- **The holdout selector does not exist yet.** A validation build stops
+  until `evaluator/select_holdout.py` has written `holdout.json`.
+- **A level of exactly zero is treated as no level,** following the spec, so
+  a site crossing a zero datum loses its zero contour.
 
 ## Interface gaps not yet closed
 
@@ -55,8 +80,11 @@ these are the ones that change outcomes or block implementation.
   is reported on macOS).
 - That a mesh written by the audit script is an adequate second inspection
   route, and whether SketchUp's own OBJ or DAE export keeps group names.
-- That densified breaklines with an unconstrained triangulation are good
-  enough at retaining walls.
+- That the pipeline's estimate of the step at a retaining wall (levels taken
+  0.5 m beyond each face) is good enough when the survey gives no top and
+  bottom lines.
+- That the pipeline behaves on a real surveyor's drawing. It has only run on
+  synthetic surveys.
 - API names for SketchUp, trimesh and val3dity in the spec come from the
   research notes and were not checked against vendor documentation.
 - The keyword rules in `profiles/layer-map.default.yaml` have not been run

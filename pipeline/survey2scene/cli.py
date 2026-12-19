@@ -1,6 +1,8 @@
 """Command line for the pipeline.
 
-  survey2scene inspect <survey>            what is in a survey file, as JSON
+  survey2scene describe <file>             what any job file is and how to read it
+  survey2scene tiles <pdf-or-image>        cut a sheet into tiles to look at
+  survey2scene inspect <survey>            what is in a survey drawing, as JSON
   survey2scene propose-map --job DIR       propose a layer map for the user
   survey2scene confirm-map --job DIR       record the user's confirmation
   survey2scene build --job DIR --round N --kind validation|delivery
@@ -75,6 +77,27 @@ def cmd_inspect(args) -> int:
     return 0
 
 
+def cmd_describe(args) -> int:
+    path = Path(args.file)
+    if path.suffix.lower() in (".dxf", ".dwg"):
+        args.survey, args.layer_map = args.file, None
+        return cmd_inspect(args)
+    from .describe import describe
+
+    print(json.dumps(describe(path), indent=2))
+    return 0
+
+
+def cmd_tiles(args) -> int:
+    from .describe import tiles
+
+    path = Path(args.file)
+    out = Path(args.out) if args.out else path.parent / f"{path.stem}-tiles"
+    for t in tiles(path, out, args.page, args.dpi):
+        print(t)
+    return 0
+
+
 def cmd_propose(args) -> int:
     job = Path(args.job)
     contract = load_contract(job)
@@ -141,7 +164,19 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="survey2scene", description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("inspect", help="summarise a survey file as JSON")
+    p = sub.add_parser("describe", help="say what a file is and how to read it, as JSON")
+    p.add_argument("file")
+    p.add_argument("--units", choices=["m", "mm", "cm", "ft", "in"], help="for a drawing that does not state its units")
+    p.set_defaults(func=cmd_describe)
+
+    p = sub.add_parser("tiles", help="cut a PDF page or image into tiles small enough to read in full detail")
+    p.add_argument("file")
+    p.add_argument("--page", type=int, default=1)
+    p.add_argument("--dpi", type=int, default=200)
+    p.add_argument("--out", help="output folder (default: <file>-tiles beside the file)")
+    p.set_defaults(func=cmd_tiles)
+
+    p = sub.add_parser("inspect", help="summarise a survey drawing as JSON")
     p.add_argument("survey")
     p.add_argument("--units", choices=["m", "mm", "cm", "ft", "in"], help="when the file does not state its units")
     p.add_argument("--layer-map", help="layer map to classify with (default: the starter profile)")
@@ -173,6 +208,9 @@ def main(argv: list[str] | None = None) -> int:
     except StopBuild as stop:
         print(f"STOPPED at {stop.stage}: {stop.reason}\nAction: {stop.action}", file=sys.stderr)
         return 2
+    except RuntimeError as err:   # a reader library that is not installed
+        print(str(err), file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

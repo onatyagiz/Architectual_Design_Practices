@@ -68,6 +68,7 @@ level with the same parameters.
 ```
 .claude/agents/        the three agent definitions
 .claude/skills/        survey-to-3d: the loop the main session runs
+                       survey-file-reading: how to read each job file type
 specs/
   requirements.md      single source of requirements (REQ-nnn)
   evaluator-spec.md    derived by the evaluator spec writer
@@ -75,7 +76,7 @@ contracts/
   job-contract.template.yaml
   schemas/             job contract, scene file, verdict
 profiles/              layer-map rules, one confirmed profile per surveyor
-pipeline/              builder-owned: parsing, classification, terrain, features
+pipeline/              builder-owned: survey2scene package and tests (survey to scene file)
 sketchup/              builder-owned: the SketchUp extension with typed tools
 evaluator/             evaluator-owned: audit scripts, holdout selector, fixtures
 tools/                 lint_evaluator_spec.py

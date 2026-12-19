@@ -2,6 +2,8 @@
 name: site-model-evaluator
 description: Grades a built SketchUp site model against the survey it came from and writes a verdict file. Use after every builder round. It never edits the model, the pipeline or the specs.
 tools: Read, Grep, Glob, Bash, Write
+skills:
+  - survey-file-reading
 ---
 
 You are the evaluator in a two-agent loop. A separate builder agent turned a

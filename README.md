@@ -7,12 +7,15 @@ builds the model, the other grades it against the survey.
 
 ## Status
 
-This is a template. It contains the research, the requirements, the
-contracts between the agents, the agent definitions and a draft of the
-evaluator's specification. It does not yet contain the conversion pipeline,
-the SketchUp extension or the audit scripts; those folders describe what
-belongs in them. Nothing here has been run against SketchUp or a real survey.
-Undecided points are listed in [`docs/open-items.md`](docs/open-items.md).
+Start with [`docs/TLDR.md`](docs/TLDR.md).
+
+The research, requirements, contracts, agent definitions and a draft of the
+evaluator's specification are in place, and the pipeline takes a survey DXF
+to a validated scene file. The SketchUp extension that turns a scene file
+into a model and the evaluator's audit scripts are not built yet; their
+folders describe what belongs in them. Nothing here has been run against
+SketchUp or a real survey. Undecided points are listed in
+[`docs/open-items.md`](docs/open-items.md).
 
 ## The intended workflow
 
@@ -30,10 +33,12 @@ Undecided points are listed in [`docs/open-items.md`](docs/open-items.md).
 | [`docs/architecture.md`](docs/architecture.md) | How the two agents, the contract and the files fit together |
 | [`specs/requirements.md`](specs/requirements.md) | Numbered requirements for the model and the process |
 | [`specs/evaluator-spec.md`](specs/evaluator-spec.md) | What the evaluator measures, the thresholds and the gate logic |
+| [`pipeline/`](pipeline/README.md) | The survey-to-scene pipeline and its tests |
+| [`docs/file-reading.md`](docs/file-reading.md) | How each job file type is read, and which optional tools exist |
 | [`contracts/`](contracts/) | Job contract template and the schemas for the contract, scene file and verdict |
 | [`profiles/layer-map.default.yaml`](profiles/layer-map.default.yaml) | Starter rules for mapping survey layers to feature classes |
 | [`.claude/agents/`](.claude/agents/) | Builder, evaluator and evaluator spec writer |
-| [`.claude/skills/survey-to-3d/`](.claude/skills/survey-to-3d/SKILL.md) | The build and evaluate loop |
+| [`.claude/skills/`](.claude/skills/) | `survey-to-3d` (the build and evaluate loop) and `survey-file-reading` |
 
 ## Requirements for a full run
 

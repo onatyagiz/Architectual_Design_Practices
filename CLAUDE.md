@@ -20,12 +20,21 @@ models with a builder agent and an evaluator agent. Read
   evaluator writes only inside a round's `eval/` folder.
 - `specs/evaluator-spec.md` is written by the `evaluator-spec-writer` agent.
   After any edit to it, run `python3 tools/lint_evaluator_spec.py`.
+- Read job files through `survey2scene describe`, as the
+  `survey-file-reading` skill explains. Do not add an MCP server to the
+  repository; optional ones are the user's choice (`docs/file-reading.md`).
 
 ## Checks
 
 ```bash
 python3 tools/lint_evaluator_spec.py
 ```
+
+```bash
+python3 -m pytest pipeline/tests -q
+```
+
+The pipeline needs `pip install -e 'pipeline[read,test]'` once.
 
 ## Environment
 

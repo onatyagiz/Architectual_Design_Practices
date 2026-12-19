@@ -13,7 +13,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest>=8"]
+# Readers for files other than the survey drawing (survey2scene describe, tiles).
+read = ["pdfplumber>=0.11", "pypdfium2>=4", "openpyxl>=3.1", "pillow>=10", "trimesh>=4"]
+test = ["pytest>=8", "pdfplumber>=0.11", "pypdfium2>=4", "openpyxl>=3.1", "pillow>=10", "trimesh>=4"]
 
 [project.scripts]
 survey2scene = "survey2scene.cli:main"
