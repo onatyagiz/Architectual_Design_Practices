@@ -5,6 +5,10 @@ Written on 19 December 2026 after the first real survey was read by the
 pipeline. `docs/open-items.md` remains the list of undecided points; this
 file turns them, and the findings from the real survey, into staged work.
 
+The work is set out in three tables: **Stages**, **Tasks** and **Open
+points**. The decisions the tasks rest on, and the record of round 1, follow
+them.
+
 Three kinds of ID are used here:
 
 - `D-nn` is a decision the project owner has made.
@@ -12,17 +16,112 @@ Three kinds of ID are used here:
 - `T-nnn` is a task. Work on a task goes on a branch named after its ID, for
   example `T-101-written-value-units`.
 
-## Direction
+## Stages
 
-The project is delivered in two stages (D-01).
+The project is delivered in two stages (D-01), after a stage of foundations.
+The counts are of tasks, as of 28 December 2026, after round 6 on the
+test-area crop.
 
-- **Stage 1** produces commands or scripts that run in ZWCAD or AutoCAD and
-  turn a 2D survey drawing into 3D geometry inside a drawing.
-- **Stage 2** produces the SketchUp model.
+| Stage | Name | What it delivers | Parts | Tasks | Done | In part | Not started |
+|---|---|---|---|---|---|---|---|
+| 0 | Foundations | The repository, its documents and the machines made ready for stage 1. | None | T-001 to T-006 (6) | 0 | 2 | 4 |
+| 1 | Survey to 3D in ZWCAD or AutoCAD | Commands or scripts that run in ZWCAD or AutoCAD and turn a 2D survey drawing into 3D geometry inside a drawing. | 1A job parameters; 1B layer mapping; 1C levels and terrain; 1D features; 1E output and running in ZWCAD; 1F checks that need no SketchUp | T-101 to T-169 (42) | 20 | 11 | 11 |
+| 2 | SketchUp | The SketchUp model. | None | T-201 to T-207 (7) | 0 | 2 | 5 |
 
 The repository was first written with SketchUp as the only target. Its
 README, `docs/TLDR.md`, `docs/architecture.md` and `CLAUDE.md` still say so
 until T-001 is done.
+
+## Tasks
+
+One row per task, in the order of the stages. The Stage column gives the
+stage, and for stage 1 the part of it, as named in the Stages table.
+
+The Status column is the one place a task's status is kept. Change it, and
+the counts in the Stages table, in the same branch as the work.
+
+- **Done.** Nothing is left to do. A remark after it says what was built, or
+  what the owner may still want to check.
+- **In part.** Some of it is done. The remark says what is left.
+- **Not started.** The task may still not be ready to start: the Needs
+  column says what it waits for.
+
+| ID | Stage | Task | Comes from | Needs | Status |
+|---|---|---|---|---|---|
+| T-001 | 0 | Rewrite the openings of `README.md`, `docs/TLDR.md`, `docs/architecture.md` and `CLAUDE.md` for the two-stage direction. | D-01, D-11 | None | **Not started.** The four files still open with SketchUp as the only target. |
+| T-002 | 0 | Add the "Landscape Master, December 2026" bundle (19 scripts and its README) to the repository unchanged, as the stage 1 baseline. | `landscape-workflow-reference.md` | The bundle from the owner | **Not started.** The bundle is not in the repository. |
+| T-003 | 0 | Keep client drawings out of git: ignore job inputs and move the test survey to `jobs/<job-id>/input/`. | First real survey | Q-09 | **In part.** Job folders are ignored by git (`jobs/*/`). After round 1 the survey DWG lay in the repository root, uncommitted; it is not in git. Q-09 is still to be confirmed. |
+| T-004 | 0 | Check the LibreDWG conversion of the test survey against a DXF exported from ZWCAD: entity counts per layer, and the 158 "Object handle not found" warnings. Until then the converted file is provisional. With stage 1 running in ZWCAD, ZWCAD can write the DXF itself, which removes the converter from the normal route (owner decision 7 in `docs/open-items.md`). | First real survey | A DXF export from the owner | **Not started.** Waits for the DXF export. |
+| T-005 | 0 | Document the local setup. The default `python3` on the development Mac is PyPy and cannot run the pipeline; a `.venv` with Python 3.12 does, and the 32 tests pass there. | First real survey | None | **In part.** `tools/setup_pipeline.py` creates `.venv`, and `AGENTS.md` says to run it. The note about PyPy is not written down. |
+| T-006 | 0 | Install Python and the pipeline on the Windows machine that runs ZWCAD, together with the owner, and run the tests there. | D-10, D-11 | The owner, at that machine | **Not started.** |
+| T-101 | 1A | Add the units of written values to the contract template and schema. Apply them to levels and dimensions read from text and attributes; keep the drawing units for geometry. Stop the build where D-02 says so. Test with a synthetic survey drawn in millimetres with levels in metres. Today one factor is applied to everything, so a level of 84.64 in a millimetre drawing becomes 0.08 m without any error. | D-02 | None | **Done.** `survey.written_units` in the contract; a build stops where D-02 says so. |
+| T-102 | 1A | Fix the list of parameters asked at job creation (plan units, written-value units, contour interval, use of contours, surveyor, datum) and update step 1 of the `survey-to-3d` skill. Revise REQ-060, which allows three user actions for a first job. | D-03 | T-101, T-103 | **In part.** REQ-060 is revised. The list of parameters is not fixed, and step 1 of the skill does not name written-value units, the use of contours or the datum. |
+| T-103 | 1A | Add the contract parameter for the use of contours: build from them, or check against them. | D-04 | None | **Done.** `survey.contours_use` is `build` or `check`. |
+| T-110 | 1B | Confirm the layer mapping on every job. Revise REQ-011 and REQ-060, step 2 of the README workflow and the header of `profiles/layer-map.default.yaml`. A saved profile pre-fills the proposal and nothing more. | D-05 | None | **In part.** Done in the code: a saved profile pre-fills a proposal and never confirms it. REQ-011, REQ-060 and the profile header are revised. Step 2 of the README workflow still says once per surveyor. |
+| T-111 | 1B | Give each level layer a role (shapes the ground, top of a feature, not used for the terrain). The proposal must not default a `Levels` layer to ground. Show, as evidence, how far each layer sits from the open-ground levels near it. On the test survey that measure separates `LevelsCoping` (typically 2.3 m above ground, 34 points) from the layers at ground level. | D-06 | None | **Done.** A layer named for levels is proposed as `level_layer` and stops the build until it is given a role. The proposal prints each such layer's height above the nearby ground levels. |
+| T-112 | 1B | Add the draped treatment beside built and ignored. Give the scene schema a place for entities that are classified but not built, and check that draped and ignored entities do not count towards the unclassified share. | D-07; `docs/open-items.md` | None | **In part.** The `draped` meaning exists, and annotation that is not modelled is listed in the scene file (`not_modelled`). Ignored entities are still not listed anywhere. |
+| T-113 | 1B | Paths: path levels feed the terrain and path edges are kept as lines in it by default; add the option to drape paths instead. | D-08 | T-111, T-112 | **Done.** A path edge is fixed in the terrain at the levels marked on it. To drape a path instead, give its layer the meaning `draped`. |
+| T-114 | 1B | Correct the default rules that mis-map the test survey (`StreetFurniture` was proposed as trees, because the keyword TREE matches inside STREET) and record the confirmed mapping for it. | First real survey | Q-07 | **In part.** `StreetFurniture` no longer matches the tree rule. The mapping confirmed for the test survey is in its job folder, outside git. Q-07 is open. |
+| T-115 | 1B | Layer content report for every new survey. Before the mapping is confirmed, show for each layer what it actually holds (kinds of entity, numbers that read as levels or as heights, what the text sits beside) so that a layer is given its role from its content. Include layers that mix several kinds of information, such as a label layer that also carries wall heights. | D-22 | T-111 | **Not started.** |
+| T-116 | 1B | The survey review as a stage of its own, run after the survey is loaded and before the model is built. It gathers what each layer holds (T-115) and every check that can be made on the drawing alone; decides what is plain, with the evidence written down; and puts what is left to the user as questions, each with its default. The user's answers are kept in the job folder and applied on every later build. Today the review covers the ground levels only and runs inside the build. | D-26, D-27 | T-115 | **In part.** The review of ground levels exists (`survey2scene/review.py`) and runs inside the build. It is not a stage of its own, covers nothing else, and the user's answers are not recorded. |
+| T-120 | 1C | Find out why the pipeline recovers 648 levels where the drawing has 749 level markers and 40 level texts without a marker, then correct the pairing rule. Things to examine: pairing across layers, code text such as `CP-BKW` beside the number, and levels given as text only (`LevelsService`). In the trial build, with `LevelsSpot` and `LevelsPath` as the only ground layers, 459 of 486 markers were given a level; 27 markers got none and 31 level texts found no marker. | First real survey | None | **Done.** Numbers are paired with markers on their own layer, along the text's length, for the most pairs at the least total distance. On the test survey 666 ground levels and 39 wall-top levels are recovered; 3 markers have no number in reach. |
+| T-121 | 1C | Read a contour's level from its label. Re-join lines broken at labels (REQ-025), report conflicting labels and unlabelled pieces, and never guess a level. On the test survey all 53 contours are flat and carry their level only as text. | D-04 | T-101 | **Done.** 44 of the 53 contour lines take a level from a label, and join into 36 lines; 9 pieces have no label in reach and are reported. |
+| T-122 | 1C | Check the finished terrain against the contours where they were not used to build it. The threshold belongs in the contract. | D-04 | T-121, T-103 | **Done.** The build log gives the difference between terrain and contours. The contract's `tolerances.contour_check_min_share` judges it, and the evaluator grades it. |
+| T-123 | 1C | Limit a job to a chosen area and report what lies outside it. Use the earlier failure with 52 unresolved building vertices 146 to 163 m outside the terrain as the test case. The trial build of 19 December 2026 showed the same weakness: path lines that leave the surveyed area pulled the ground out into 188 long triangles with no levels under them. | `landscape-workflow-reference.md` | None | **In part.** The terrain stops where the surveyed levels stop, and a line beyond them no longer stretches it. A boundary chosen by the user is not built. |
+| T-124 | 1C | Keep each building outline as fixed lines in the terrain at its surveyed levels, taking those levels from `LevelsBuilding` and from `LevelsSpot` points on the outline. Build no building solid, and report an incomplete outline (the `Building` layer holds six polylines and one loose line). Revise REQ-030 and remove the default building height. The trial build of 19 December 2026 still made 6 m solids. | D-15, D-16; `landscape-workflow-reference.md` | T-111 | **Done.** Six outlines fixed in the terrain, the terrain cut away inside. The one loose line on the `Building` layer is reported as an open outline. |
+| T-125 | 1C | Levels on a ground-level layer that are not ground. Leave out a level that a label names as something else, put a level that stands well off the ground with no label to the user as a question, and record the user's answer in the job so that it is applied on the next build. | Round 1 on the test-area crop; D-26 | T-116 | **In part.** Levels a label names as something else are left out and listed in the build log, and a level that stands well off the ground around it with no label is put as a question and kept (`survey2scene/review.py`). Still to do: a way for the user's answer to such a question to be recorded in the job and applied on the next build (T-116). |
+| T-130 | 1D | Wall tops from the surveyed coping heights: the top runs between them along the wall (D-21), and the contract default is used, marked as assumed (REQ-038), where a wall has none. | `landscape-workflow-reference.md` (high priority there); D-21 | Q-03, T-111, T-135 | **Not started.** Every wall still takes the contract default height. |
+| T-131 | 1D | Fence and hedge heights from the surveyor's notes on the `Text` layer. | D-13 | Q-08 | **Done.** On the test survey 25 of 32 fences and 1 of 5 hedges take a height from a note; three notes found no line within 3 m. |
+| T-132 | 1D | Trees: drape the trunk positions (37 blocks) and canopy outlines (13) onto the terrain, with no tree object. The tree notes (38) are kept for stage 2. | D-20 | T-112 | **Done.** Trunk positions and canopy outlines are draped. |
+| T-133 | 1D | Steps and banks: step lines with `LevelsStep`, and bank lines with `LevelsTopBank` and `LevelsBottomBank`, shape the ground. | D-12, D-14, D-18 | T-111 | **Done.** Step and bank lines are fixed in the terrain at the levels marked on them. |
+| T-134 | 1D | Model the area inside each building footprint as flat ground at the lowest level on its outline. The pipeline README lists level building pads as not implemented. | D-15, D-17 | T-124 | **Done.** Flat ground at the lowest level on each outline. |
+| T-135 | 1D | Wall heights written as text beside the wall on a shared label layer. Find the label texts that lie along a wall and read as a wall height, pair each with its wall and its position along it, and pass them to T-130 as the heights the wall top runs between. A text that cannot be paired is reported, not guessed. The reader of fence and hedge notes (T-131) is the place to start. On the test-area crop the label layer is already mapped as notes and no wall took a height from it; find out why first. | D-21, D-22, D-25 | T-115, T-130 | **Not started.** |
+| T-140 | 1E | Write the scene as a 3D drawing: terrain mesh, built features, draped linework, one layer per class, in the survey's own units and coordinates. Decide here whether an export near the origin is also offered. | D-01, D-11 | None | **Done.** `survey2scene export-dxf` writes `model.dxf` on layers named `3D-...`, in the survey's units and coordinates. |
+| T-141 | 1E | The ZWCAD command or commands the user runs. Check every function used against ZWCAD as well as AutoCAD. | D-01, D-11 | Q-02, T-006 | **Not started.** |
+| T-142 | 1E | First full run on the Test Area survey, compared with the output of the present fast workflow on the same drawing. | First real survey | T-002, T-101 to T-141 | **In part.** The test survey was built and exported on the development Mac. The drawing has not been opened in ZWCAD and has not been compared with the fast workflow. |
+| T-143 | 1E | Run the second survey when it arrives, including the comparison in T-004. | Owner | T-142 | **In part.** Two further drawings were built, the full site survey and the test-area crop (process-log entries 9 and 12). The comparison in T-004 is not done. |
+| T-144 | 1E | Add `survey2scene run` for contract review, layer confirmation and delivery DXF export. Share the project guide and `survey-to-dxf` skill across agents and test the workflow and skill copies. | D-03, D-05, D-11 | T-110, T-140 | **Done.** |
+| T-145 | 1E | Write the scene as a file SketchUp opens. | D-28 | T-140 | **Done.** `survey2scene export-dae` writes `model.dae` (COLLADA), in metres at the origin, one group per drawing layer, the terrain as one surface with interpolated ground under a material of its own; `run` writes it beside the drawing. The file has not been opened in SketchUp, so how SketchUp treats the lines and the group names is unconfirmed until the owner imports one. |
+| T-150 | 1F | Write the holdout selector. A validation build cannot run without it. | `docs/open-items.md` | None | **Not started.** |
+| T-151 | 1F | Correct the flat-triangle test (P4) in the evaluator specification: it counts very small sloping triangles as flat, and it accepts any flat area that a survey level touches. | `docs/open-items.md` | None | **Done.** From specification 0.4.1, P4 tests slope against `tolerances.flat_gradient`, and an area the scene declares level no longer excuses a triangle. |
+| T-152 | 1F | Set the accuracy thresholds in the contract template once Q-06 is answered. | `docs/open-items.md` | Q-06 | **Not started.** Waits for Q-06. |
+| T-153 | 1F | Run the numeric checks on the scene file and the 3D drawing: fit at the levels used, error at withheld levels, the contour check, and the list of assumed dimensions. | D-04; REQ-021, REQ-023, REQ-038 | T-150 to T-152 | **In part.** The check scripts run on the scene file and the drawing of a delivery build. The error at withheld levels waits for T-150. |
+| T-160 | 1F | Bring `specs/requirements.md` into line with decisions D-02 to D-20, then regenerate `specs/evaluator-spec.md` with the `evaluator-spec-writer` agent. Round 1 changed the pipeline first, so the code now departs from REQ-011 and REQ-060 (confirmation on every survey), REQ-030 (no building solid), REQ-033 (trees draped in stage 1) and from the specification's rule for pairing a level text with its marker. | Round 1 | T-001 | **Done.** Requirements 0.4.0 and evaluator specification 0.4.1 (44 criteria, 34 of them run on a stage 1 job). Both are now at 0.5.0. |
+| T-161 | 1F | The evaluator's check scripts for stage 1 (`evaluator/checks/`, `evaluator/gate.py`, `evaluator/run_checks.py`), written from the specification and tested with seeded defects. | D-24 | T-160 | **In part.** Done for stage 1 delivery builds, and brought up to specification 0.5.0. Not done: stage 2, validation builds (`select_holdout.py`), the reference fixtures REQ-066 asks for. |
+| T-162 | 1F | Leave out of the model anything the survey holds far from the site, and report it. Found by the evaluator (L9) on round 5: three draped features with points up to 477 km away went into the drawing and the SketchUp file. | D-24, D-28 | T-161 | **Done.** (REQ-007.) An entity with a point further than `intake.max_origin_distance_m` from the local origin is left out and listed in the scene's `off_site`. On the test area: 256 entities, 253 of them on an ignored layer. |
+| T-163 | 1F | Merge terrain points closer than `tolerances.horizontal_m`. Found by the evaluator (P6): the pipeline merges below 0.1 mm, a value fixed in the code, which leaves needle triangles where survey points are a fraction of a millimetre apart. | D-24 | T-161 | **Done.** Terrain points closer than `tolerances.horizontal_m` are one point, and of a line vertex and a crossing point within that tolerance of each other only one goes into the terrain. On round 6 the evaluator finds no degenerate triangle and no hanging vertex. |
+| T-164 | 1F | Settle how far a label's number may differ from the level it names, as one contract field read by the build and by the evaluator. Found by the evaluator (T8): the pipeline allows 15 mm, the specification 11 mm, and two cable levels fall between. | D-26 | T-161 | **Done.** `survey.level_label_match_m` (0.015 m, chosen by the framework under D-27) is read by the build and by the evaluator. The owner may change it. |
+| T-165 | 1F | Line vertices up to 9 mm off the surveyed line (P1, 848 vertices on 37 features) and 20 terrain vertices the build log does not account for (P13). The scripts' writer reads both as the specification asking more of points draped on a curve's chord than the chord tolerance allows; not yet investigated. | D-24 | T-161 | **Not started.** P1 still fails on round 6. |
+| T-166 | 1F | The clean synthetic survey does not pass the evaluator (P1, P9, P13, T2, T7; P6 with contours in the terrain). Decide for each whether the pipeline, the synthetic survey or the specification is wrong. Until then REQ-066 is not met. | D-24 | T-161 | **Not started.** |
+| T-167 | 1F | The twelve places the scripts' writer found the specification ambiguous or not implementable as written (listed in process-log entry 22). Each needs a ruling in the specification. | D-24 | T-161 | **Not started.** |
+| T-168 | 1F | Rounds made while the framework is being developed count against `process.max_rounds`, so a development job escalates on that alone. Decide how a development job is told from a delivery. | D-24 | None | **Not started.** |
+| T-169 | 1F | A draped line that runs past the edge of the terrain takes, for each point outside, the level of the nearest terrain vertex, which can be a different height from the ground beside the line. Found by the evaluator (P5) on round 6: five small vegetation outlines at the terrain edge have kinks of 0.3 to 0.8 m. Take the level from the nearest point of the terrain's edge. | D-24 | T-161 | **Not started.** |
+| T-201 | 2 | Choose the hand-off from stage 1 and pin the SketchUp version. | `docs/open-items.md` | Q-10 | **In part.** `model.dae` is the hand-off for now (D-28). The SketchUp version is not pinned and Q-10 is open. |
+| T-202 | 2 | Build the SketchUp side: the extension described in `sketchup/README.md`, or a checked import of the stage 1 drawing. | `sketchup/README.md` | T-201 | **Not started.** |
+| T-203 | 2 | Build the evaluator's audit scripts and fixtures (REQ-066). | `evaluator/README.md` | T-202 | **Not started.** |
+| T-204 | 2 | Trees as shared components, starting from `lightweight_oak_tree.rb`. | `landscape-workflow-reference.md` | T-132, T-202 | **Not started.** |
+| T-205 | 2 | Test whether SketchUp runs unattended reliably enough for the loop. | `docs/open-items.md` | T-202 | **Not started.** |
+| T-206 | 2 | Close the remaining interface gaps and linter limits listed in `docs/open-items.md`, including a sanctioned way to amend a contract. | `docs/open-items.md` | None | **In part.** Stage 1 work closed some items: the P4 test, the list of entities not modelled, and separate units for the plan and for written values. `docs/open-items.md` has not been brought up to date. |
+| T-207 | 2 | Package the framework for use outside this repository. | `docs/TLDR.md` | T-202 | **Not started.** |
+
+## Open points
+
+Questions still open for the project owner, and the tasks each one holds
+back. Points of the evaluator specification that are undecided are in
+`docs/open-items.md`.
+
+| ID | Question | Blocks |
+|---|---|---|
+| Q-02 | Which ZWCAD version runs stage 1, and whether AutoCAD must also work. The rest is answered in D-10. | T-141 |
+| Q-03 | Wall heights. D-21 settles how the top runs between surveyed coping heights. Still open: what happens beyond the first and last height on a wall, and where a wall has none. | T-130 |
+| Q-06 | The accuracy test: minimum number of checkpoints for a pass, whether a holdout fraction of zero is allowed, and the hard maximum error (owner decisions 2, 3 and 4 in `docs/open-items.md`). | T-152 |
+| Q-07 | Treatment and role of the remaining layers of the Test Area survey: `Gate`, `Canopy`, `Control`, `Hatching`, `Overhead`, `SlopeSymbol`, `Service`, and the level layers `LevelsHedge`, `LevelsTree`, `LevelsService`. | T-114 |
+| Q-08 | The meaning of the surveyor's notes: fence notes such as `CBF 1.25H`, `PRF` and `PKT`; `HEDGE 5mH`; tree notes such as `CE 0.19/7`. | T-131, T-132 |
+| Q-09 | Whether client drawings may be committed to the repository. Proposed answer: no; job inputs are ignored by git. | T-003 |
+| Q-10 | Stage 2 hand-off. For now (D-28) SketchUp imports `model.dae`, written by the pipeline. Still open: whether a SketchUp extension that reads the scene file is wanted later, and the SketchUp version to pin (owner decision 1 in `docs/open-items.md`). | Stage 2 |
+
+Answered, and no longer listed: Q-05 by D-24, Q-12 by D-25, Q-13 by D-26.
+For Q-13: on the test-area crop 18 of the 21 levels are overhead cable heights, named by their labels, and are left out. The other three fit the slope of the ground around them and are kept.
 
 ## Decisions made on 19 December 2026
 
@@ -58,118 +157,6 @@ until T-001 is done.
 | D-28 | A file SketchUp can open, to carry the model on by hand there, is the highest priority. The pipeline writes one; it does not have to be opened in SketchUp and checked by the framework. |
 | D-29 | The evaluator agent runs on Opus 5.5, set in its agent definition. The builder and the main session keep the session's model. |
 
-## Open questions for the project owner
-
-| ID | Question | Blocks |
-|---|---|---|
-| Q-02 | Which ZWCAD version runs stage 1, and whether AutoCAD must also work. The rest is answered in D-10. | T-141 |
-| Q-03 | Wall heights. D-21 settles how the top runs between surveyed coping heights. Still open: what happens beyond the first and last height on a wall, and where a wall has none. | T-130 |
-| Q-05 | Answered by D-24: stage 1 keeps the builder and evaluator agents. | None |
-| Q-06 | The accuracy test: minimum number of checkpoints for a pass, whether a holdout fraction of zero is allowed, and the hard maximum error (owner decisions 2, 3 and 4 in `docs/open-items.md`). | T-152 |
-| Q-07 | Treatment and role of the remaining layers of the Test Area survey: `Gate`, `Canopy`, `Control`, `Hatching`, `Overhead`, `SlopeSymbol`, `Service`, and the level layers `LevelsHedge`, `LevelsTree`, `LevelsService`. | T-114 |
-| Q-08 | The meaning of the surveyor's notes: fence notes such as `CBF 1.25H`, `PRF` and `PKT`; `HEDGE 5mH`; tree notes such as `CE 0.19/7`. | T-131, T-132 |
-| Q-09 | Whether client drawings may be committed to the repository. Proposed answer: no; job inputs are ignored by git. | T-003 |
-| Q-10 | Stage 2 hand-off. For now (D-28) SketchUp imports `model.dae`, written by the pipeline. Still open: whether a SketchUp extension that reads the scene file is wanted later, and the SketchUp version to pin (owner decision 1 in `docs/open-items.md`). | Stage 2 |
-| Q-12 | Answered by D-25. | None |
-| Q-13 | Answered by D-26. On the test-area crop 18 of the 21 levels are overhead cable heights, named by their labels, and are left out. The other three fit the slope of the ground around them and are kept. | None |
-
-## Stage 0: foundations
-
-| ID | Task | Comes from | Needs |
-|---|---|---|---|
-| T-001 | Rewrite the openings of `README.md`, `docs/TLDR.md`, `docs/architecture.md` and `CLAUDE.md` for the two-stage direction. | D-01, D-11 | None |
-| T-002 | Add the "Landscape Master, December 2026" bundle (19 scripts and its README) to the repository unchanged, as the stage 1 baseline. | `landscape-workflow-reference.md` | The bundle from the owner |
-| T-003 | Keep client drawings out of git: ignore job inputs and move the test survey to `jobs/<job-id>/input/`. | First real survey | Q-09 |
-| T-004 | Check the LibreDWG conversion of the test survey against a DXF exported from ZWCAD: entity counts per layer, and the 158 "Object handle not found" warnings. Until then the converted file is provisional. With stage 1 running in ZWCAD, ZWCAD can write the DXF itself, which removes the converter from the normal route (owner decision 7 in `docs/open-items.md`). | First real survey | A DXF export from the owner |
-| T-005 | Document the local setup. The default `python3` on the development Mac is PyPy and cannot run the pipeline; a `.venv` with Python 3.12 does, and the 32 tests pass there. | First real survey | None |
-| T-006 | Install Python and the pipeline on the Windows machine that runs ZWCAD, together with the owner, and run the tests there. | D-10, D-11 | The owner, at that machine |
-
-## Stage 1: survey to 3D in ZWCAD or AutoCAD
-
-### 1A. Job parameters
-
-| ID | Task | Comes from | Needs |
-|---|---|---|---|
-| T-101 | Add the units of written values to the contract template and schema. Apply them to levels and dimensions read from text and attributes; keep the drawing units for geometry. Stop the build where D-02 says so. Test with a synthetic survey drawn in millimetres with levels in metres. Today one factor is applied to everything, so a level of 84.64 in a millimetre drawing becomes 0.08 m without any error. | D-02 | None |
-| T-102 | Fix the list of parameters asked at job creation (plan units, written-value units, contour interval, use of contours, surveyor, datum) and update step 1 of the `survey-to-3d` skill. Revise REQ-060, which allows three user actions for a first job. | D-03 | T-101, T-103 |
-| T-103 | Add the contract parameter for the use of contours: build from them, or check against them. | D-04 | None |
-
-### 1B. Layer mapping
-
-| ID | Task | Comes from | Needs |
-|---|---|---|---|
-| T-110 | Confirm the layer mapping on every job. Revise REQ-011 and REQ-060, step 2 of the README workflow and the header of `profiles/layer-map.default.yaml`. A saved profile pre-fills the proposal and nothing more. | D-05 | None |
-| T-111 | Give each level layer a role (shapes the ground, top of a feature, not used for the terrain). The proposal must not default a `Levels` layer to ground. Show, as evidence, how far each layer sits from the open-ground levels near it. On the test survey that measure separates `LevelsCoping` (typically 2.3 m above ground, 34 points) from the layers at ground level. | D-06 | None |
-| T-112 | Add the draped treatment beside built and ignored. Give the scene schema a place for entities that are classified but not built, and check that draped and ignored entities do not count towards the unclassified share. | D-07; `docs/open-items.md` | None |
-| T-113 | Paths: path levels feed the terrain and path edges are kept as lines in it by default; add the option to drape paths instead. | D-08 | T-111, T-112 |
-| T-114 | Correct the default rules that mis-map the test survey (`StreetFurniture` was proposed as trees, because the keyword TREE matches inside STREET) and record the confirmed mapping for it. | First real survey | Q-07 |
-| T-115 | Layer content report for every new survey. Before the mapping is confirmed, show for each layer what it actually holds (kinds of entity, numbers that read as levels or as heights, what the text sits beside) so that a layer is given its role from its content. Include layers that mix several kinds of information, such as a label layer that also carries wall heights. | D-22 | T-111 |
-| T-116 | The survey review as a stage of its own, run after the survey is loaded and before the model is built. It gathers what each layer holds (T-115) and every check that can be made on the drawing alone; decides what is plain, with the evidence written down; and puts what is left to the user as questions, each with its default. The user's answers are kept in the job folder and applied on every later build. Today the review covers the ground levels only and runs inside the build. | D-26, D-27 | T-115 |
-
-### 1C. Levels and terrain
-
-| ID | Task | Comes from | Needs |
-|---|---|---|---|
-| T-120 | Find out why the pipeline recovers 648 levels where the drawing has 749 level markers and 40 level texts without a marker, then correct the pairing rule. Things to examine: pairing across layers, code text such as `CP-BKW` beside the number, and levels given as text only (`LevelsService`). In the trial build, with `LevelsSpot` and `LevelsPath` as the only ground layers, 459 of 486 markers were given a level; 27 markers got none and 31 level texts found no marker. | First real survey | None |
-| T-121 | Read a contour's level from its label. Re-join lines broken at labels (REQ-025), report conflicting labels and unlabelled pieces, and never guess a level. On the test survey all 53 contours are flat and carry their level only as text. | D-04 | T-101 |
-| T-122 | Check the finished terrain against the contours where they were not used to build it. The threshold belongs in the contract. | D-04 | T-121, T-103 |
-| T-123 | Limit a job to a chosen area and report what lies outside it. Use the earlier failure with 52 unresolved building vertices 146 to 163 m outside the terrain as the test case. The trial build of 19 December 2026 showed the same weakness: path lines that leave the surveyed area pulled the ground out into 188 long triangles with no levels under them. | `landscape-workflow-reference.md` | None |
-| T-124 | Keep each building outline as fixed lines in the terrain at its surveyed levels, taking those levels from `LevelsBuilding` and from `LevelsSpot` points on the outline. Build no building solid, and report an incomplete outline (the `Building` layer holds six polylines and one loose line). Revise REQ-030 and remove the default building height. The trial build of 19 December 2026 still made 6 m solids. | D-15, D-16; `landscape-workflow-reference.md` | T-111 |
-| T-125 | Levels on a ground-level layer that are not ground. Done for levels a label names as something else: they are left out and listed in the build log, and a level that stands well off the ground around it with no label is put as a question and kept (`survey2scene/review.py`). Still to do: a way for the user's answer to such a question to be recorded in the job and applied on the next build (T-116). | Round 1 on the test-area crop; D-26 | T-116 |
-
-### 1D. Features
-
-| ID | Task | Comes from | Needs |
-|---|---|---|---|
-| T-130 | Wall tops from the surveyed coping heights: the top runs between them along the wall (D-21), and the contract default is used, marked as assumed (REQ-038), where a wall has none. | `landscape-workflow-reference.md` (high priority there); D-21 | Q-03, T-111, T-135 |
-| T-131 | Fence and hedge heights from the surveyor's notes on the `Text` layer. | D-13 | Q-08 |
-| T-132 | Trees: drape the trunk positions (37 blocks) and canopy outlines (13) onto the terrain, with no tree object. The tree notes (38) are kept for stage 2. | D-20 | T-112 |
-| T-133 | Steps and banks: step lines with `LevelsStep`, and bank lines with `LevelsTopBank` and `LevelsBottomBank`, shape the ground. | D-12, D-14, D-18 | T-111 |
-| T-134 | Model the area inside each building footprint as flat ground at the lowest level on its outline. The pipeline README lists level building pads as not implemented. | D-15, D-17 | T-124 |
-| T-135 | Wall heights written as text beside the wall on a shared label layer. Find the label texts that lie along a wall and read as a wall height, pair each with its wall and its position along it, and pass them to T-130 as the heights the wall top runs between. A text that cannot be paired is reported, not guessed. The reader of fence and hedge notes (T-131) is the place to start. On the test-area crop the label layer is already mapped as notes and no wall took a height from it; find out why first. | D-21, D-22, D-25 | T-115, T-130 |
-
-### 1E. Output and running in ZWCAD
-
-| ID | Task | Comes from | Needs |
-|---|---|---|---|
-| T-140 | Write the scene as a 3D drawing: terrain mesh, built features, draped linework, one layer per class, in the survey's own units and coordinates. Decide here whether an export near the origin is also offered. | D-01, D-11 | None |
-| T-141 | The ZWCAD command or commands the user runs. Check every function used against ZWCAD as well as AutoCAD. | D-01, D-11 | Q-02, T-006 |
-| T-142 | First full run on the Test Area survey, compared with the output of the present fast workflow on the same drawing. | First real survey | T-002, T-101 to T-141 |
-| T-143 | Run the second survey when it arrives, including the comparison in T-004. | Owner | T-142 |
-| T-144 | Add `survey2scene run` for contract review, layer confirmation and delivery DXF export. Share the project guide and `survey-to-dxf` skill across agents and test the workflow and skill copies. | D-03, D-05, D-11 | T-110, T-140 |
-| T-145 | Write the scene as a file SketchUp opens. Done: `survey2scene export-dae` writes `model.dae` (COLLADA), in metres at the origin, one group per drawing layer, the terrain as one surface with interpolated ground under a material of its own; `run` writes it beside the drawing. Not done: the file has not been opened in SketchUp, so how SketchUp treats the lines and the group names is unconfirmed until the owner imports one. | D-28 | T-140 |
-
-### 1F. Checks that need no SketchUp
-
-| ID | Task | Comes from | Needs |
-|---|---|---|---|
-| T-150 | Write the holdout selector. A validation build cannot run without it. | `docs/open-items.md` | Q-05 |
-| T-151 | Correct the flat-triangle test (P4) in the evaluator specification: it counts very small sloping triangles as flat, and it accepts any flat area that a survey level touches. | `docs/open-items.md` | Q-05 |
-| T-152 | Set the accuracy thresholds in the contract template once Q-06 is answered. | `docs/open-items.md` | Q-06 |
-| T-153 | Run the numeric checks on the scene file and the 3D drawing: fit at the levels used, error at withheld levels, the contour check, and the list of assumed dimensions. | D-04; REQ-021, REQ-023, REQ-038 | T-150 to T-152 |
-| T-160 | Bring `specs/requirements.md` into line with decisions D-02 to D-20, then regenerate `specs/evaluator-spec.md` with the `evaluator-spec-writer` agent. Round 1 changed the pipeline first, so the code now departs from REQ-011 and REQ-060 (confirmation on every survey), REQ-030 (no building solid), REQ-033 (trees draped in stage 1) and from the specification's rule for pairing a level text with its marker. | Round 1 | T-001 |
-| T-161 | The evaluator's check scripts for stage 1 (`evaluator/checks/`, `evaluator/gate.py`, `evaluator/run_checks.py`), written from the specification and tested with seeded defects. Done for stage 1 delivery builds. Not done: stage 2, validation builds (`select_holdout.py`), the reference fixtures REQ-066 asks for. | D-24 | T-160 |
-| T-162 | Leave out of the model anything the survey holds far from the site, and report it. Found by the evaluator (L9) on round 5: three draped features with points up to 477 km away went into the drawing and the SketchUp file. | D-24, D-28 | T-161 |
-| T-163 | Merge terrain points closer than `tolerances.horizontal_m`. Found by the evaluator (P6): the pipeline merges below 0.1 mm, a value fixed in the code, which leaves needle triangles where survey points are a fraction of a millimetre apart. | D-24 | T-161 |
-| T-164 | Settle how far a label's number may differ from the level it names, as one contract field read by the build and by the evaluator. Found by the evaluator (T8): the pipeline allows 15 mm, the specification 11 mm, and two cable levels fall between. | D-26 | T-161 |
-| T-165 | Line vertices up to 9 mm off the surveyed line (P1, 848 vertices on 37 features) and 20 terrain vertices the build log does not account for (P13). The scripts' writer reads both as the specification asking more of points draped on a curve's chord than the chord tolerance allows; not yet investigated. | D-24 | T-161 |
-| T-166 | The clean synthetic survey does not pass the evaluator (P1, P9, P13, T2, T7; P6 with contours in the terrain). Decide for each whether the pipeline, the synthetic survey or the specification is wrong. Until then REQ-066 is not met. | D-24 | T-161 |
-| T-167 | The twelve places the scripts' writer found the specification ambiguous or not implementable as written (listed in process-log entry 22). Each needs a ruling in the specification. | D-24 | T-161 |
-| T-168 | Rounds made while the framework is being developed count against `process.max_rounds`, so a development job escalates on that alone. Decide how a development job is told from a delivery. | D-24 | None |
-| T-169 | A draped line that runs past the edge of the terrain takes, for each point outside, the level of the nearest terrain vertex, which can be a different height from the ground beside the line. Found by the evaluator (P5) on round 6: five small vegetation outlines at the terrain edge have kinks of 0.3 to 0.8 m. Take the level from the nearest point of the terrain's edge. | D-24 | T-161 |
-
-## Stage 2: SketchUp
-
-| ID | Task | Comes from | Needs |
-|---|---|---|---|
-| T-201 | Choose the hand-off from stage 1 and pin the SketchUp version. | `docs/open-items.md` | Q-10 |
-| T-202 | Build the SketchUp side: the extension described in `sketchup/README.md`, or a checked import of the stage 1 drawing. | `sketchup/README.md` | T-201 |
-| T-203 | Build the evaluator's audit scripts and fixtures (REQ-066). | `evaluator/README.md` | T-202 |
-| T-204 | Trees as shared components, starting from `lightweight_oak_tree.rb`. | `landscape-workflow-reference.md` | T-132, T-202 |
-| T-205 | Test whether SketchUp runs unattended reliably enough for the loop. | `docs/open-items.md` | T-202 |
-| T-206 | Close the remaining interface gaps and linter limits listed in `docs/open-items.md`, including a sanctioned way to amend a contract. | `docs/open-items.md` | Q-05 |
-| T-207 | Package the framework for use outside this repository. | `docs/TLDR.md` | T-202 |
-
 ## Round 1, 19 December 2026
 
 The first round of development after the decisions above. All of it is on the
@@ -177,36 +164,8 @@ branch `stage-1-round-1` and none of it is committed. The pipeline's tests
 pass (45: the 32 earlier ones, revised for D-15, and 13 new ones in
 `pipeline/tests/test_stage1.py`), and the specification linter passes.
 
-### What each task reached
-
-| ID | State after round 1 |
-|---|---|
-| T-003 | In part. Job folders are ignored by git (`jobs/*/`). The survey DWG still lies in the repository root, uncommitted. Q-09 is still to be confirmed. |
-| T-101 | Done. `survey.written_units` in the contract; a build stops where D-02 says so. |
-| T-103 | Done. `survey.contours_use` is `build` or `check`. |
-| T-110 | Done in the code. A saved profile pre-fills a proposal and never confirms it. The requirement text waits for T-160. |
-| T-111 | Done. A layer named for levels is proposed as `level_layer` and stops the build until it is given a role. The proposal prints each such layer's height above the nearby ground levels. |
-| T-112 | In part. The `draped` meaning exists, and annotation that is not modelled is listed in the scene file. Ignored entities are still not listed anywhere. |
-| T-113 | Done. A path edge is fixed in the terrain at the levels marked on it. To drape a path instead, give its layer the meaning `draped`. |
-| T-114 | In part. `StreetFurniture` no longer matches the tree rule. The mapping confirmed for the test survey is in its job folder, outside git. |
-| T-120 | Done. Numbers are paired with markers on their own layer, along the text's length, for the most pairs at the least total distance. On the test survey 666 ground levels and 39 wall-top levels are recovered; 3 markers have no number in reach. |
-| T-121 | Done. 44 of the 53 contour lines take a level from a label, and join into 36 lines; 9 pieces have no label in reach and are reported. |
-| T-122 | Done as a report: the build log gives the difference between terrain and contours. No threshold in the contract judges it yet. |
-| T-123 | In part. The terrain stops where the surveyed levels stop, and a line beyond them no longer stretches it. A boundary chosen by the user is not built. |
-| T-124, T-134 | Done. Six outlines fixed in the terrain, the terrain cut away inside, flat ground at the lowest level on each outline. The one loose line on the `Building` layer is reported as an open outline. |
-| T-131 | Done. On the test survey 25 of 32 fences and 1 of 5 hedges take a height from a note; three notes found no line within 3 m. |
-| T-132 | Done. Trunk positions and canopy outlines are draped. |
-| T-133 | Done. Step and bank lines are fixed in the terrain at the levels marked on them. |
-| T-140 | Done. `survey2scene export-dxf` writes `model.dxf` on layers named `3D-...`, in the survey's units and coordinates. |
-| T-160 | Done. Requirements 0.4.0 and evaluator specification 0.4.1: 44 criteria, 34 of them run on a stage 1 job. |
-| T-161 | Done for stage 1 delivery builds, and brought up to specification 0.5.0. Stage 2, validation builds and the reference fixtures are not done. |
-| T-162 | Done (REQ-007). An entity with a point further than `intake.max_origin_distance_m` from the local origin is left out and listed in the scene's `off_site`. On the test area: 256 entities, 253 of them on an ignored layer. |
-| T-163 | Done. Terrain points closer than `tolerances.horizontal_m` are one point, and of a line vertex and a crossing point within that tolerance of each other only one goes into the terrain. On round 6 the evaluator finds no degenerate triangle and no hanging vertex. |
-| T-164 | Done. `survey.level_label_match_m` (0.015 m, chosen by the framework under D-27) is read by the build and by the evaluator. The owner may change it. |
-| T-142 | In part. The test survey was built and exported on the development Mac. The drawing has not been opened in ZWCAD and has not been compared with the fast workflow. |
-
-Not started: T-001, T-002, T-004, T-005, T-006, T-102, T-130, T-141, T-143,
-T-150 to T-153, T-160 and stage 2.
+What each task reached, in this round and since, is in the Status column of
+the Tasks table above.
 
 ### The run on the Test Area survey
 
