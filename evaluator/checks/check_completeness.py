@@ -1,4 +1,7 @@
-"""Completeness criteria C1, C2, C3. Writes evidence/completeness.json."""
+"""Completeness criteria C1, C2, C3. Writes evidence/completeness.json.
+
+Reads intake.json for the status of G2, which D9 needs to say what is off site.
+"""
 
 from __future__ import annotations
 
@@ -15,6 +18,12 @@ SCRIPT = "evaluator/checks/check_completeness.py"
 def main(argv=None) -> None:
     ctx = C.Ctx(SCRIPT, argv)
     d = C.Data(ctx)
+    state = {}
+
+    def off_site() -> C.OffSite:
+        if "off" not in state:
+            state["off"] = C.off_site(d)
+        return state["off"]
 
     def c1():
         d.need("contract", "scene", "index", "model")
@@ -25,6 +34,7 @@ def main(argv=None) -> None:
         found_map = {}
         unusable = Counter()
         heuristic = Counter()
+        off, off_by_class = off_site(), Counter()
         for e in d.index["entities"]:
             k = e["derived_class"]
             cl = claims.get(e["handle"], [])
@@ -35,6 +45,9 @@ def main(argv=None) -> None:
                 continue
             if not e["usable"]:
                 unusable[f"{e['layer']} {e['type']}"] += 1
+                continue
+            if e["handle"] in off:
+                off_by_class[k] += 1     # not expected in the model; G6 decides whether it is rightly left out
                 continue
             expected[k] += 1
             same = [f for f in cl if f["class"] == k]
@@ -55,13 +68,14 @@ def main(argv=None) -> None:
             if expected[k] or scene_count[k]:
                 per_class[k] = {"expected": expected[k], "found": found[k], "features": scene_count[k]}
         det = {"found": found_map, "missing": missing, "per_class": per_class, "unusable": dict(unusable),
-               "heuristic_claims": dict(heuristic)}
+               "heuristic_claims": dict(heuristic), "off_site": dict(off_by_class)}
         m = {"expected": sum(expected.values()), "found": sum(found.values()),
              "by_class": {k: {"expected": expected[k], "found": found[k],
                               "share": C.r6(found[k] / expected[k])} for k in expected},
              "not_claimed": sum(1 for x in missing if x["label"] == "not_claimed"),
              "not_drawn": sum(1 for x in missing if x["label"] == "not_drawn"),
-             "heuristic_claims": dict(heuristic), "unusable": sum(unusable.values())}
+             "heuristic_claims": dict(heuristic), "unusable": sum(unusable.values()),
+             "off_site": dict(off_by_class)}
         if not expected:
             return C.record("C1", "not_applicable", m, thr), det
         fb = ""
@@ -160,9 +174,13 @@ def main(argv=None) -> None:
         ceiling = d.field("classification.max_unclassified_share")
         s = d.scene
         byh = d.by_handle
-        N = len(d.index["entities"])
-        if N == 0:
+        if not d.index["entities"]:
             raise C.Unknown("undecidable", "The survey has no model-space entity.")
+        off = off_site()
+        N = sum(1 for e in d.index["entities"] if e["handle"] not in off)
+        if N == 0:
+            raise C.Unknown("undecidable", "Every model-space entity of the survey is off site (D9), so the share "
+                                           "has no denominator.")
         nh = C.norm_handle
         t = s["terrain"]
         other = set()
@@ -180,13 +198,14 @@ def main(argv=None) -> None:
                 other.add(nh(x["text_handle"]))
         set_aside = [nh(h) for x in s.get("not_modelled") or [] for h in x.get("handles", [])]
         other |= set(set_aside)
+        other |= {nh(h) for x in s.get("off_site") or [] for h in x.get("handles", [])}
         uncl = [nh(h) for x in s.get("unclassified") or [] for h in x.get("handles", [])]
         accounted = other | set(uncl)
         unaccounted = [e for e in d.index["entities"] if e["derived_class"] != "ignore"
                        and e["handle"] not in accounted]
         listed_twice = sorted(h for h in set(uncl) if h in other)
         miscounted = []
-        for key in ("unclassified", "not_modelled"):
+        for key in ("unclassified", "not_modelled", "off_site"):
             for x in s.get(key) or []:
                 hs = [nh(h) for h in x.get("handles", [])]
                 wrong_layer = [h for h in hs if h not in byh or byh[h]["layer"] != x.get("layer")]
@@ -196,13 +215,14 @@ def main(argv=None) -> None:
         wrongly_uncl = [h for h in uncl if h in byh and (
             byh[h]["derived_class"] == "ignore" or (byh[h]["derived_class"] == "draped" and byh[h]["usable"]))]
         wrongly_aside = [h for h in set_aside if h not in byh or byh[h]["derived_class"] != "note"]
-        U = len(uncl) + len(unaccounted)
+        counted = ({h for h in uncl if h in byh} | {e["handle"] for e in unaccounted}) - off.handles
+        U = len(counted)
         share = U / N
-        u_by_layer = Counter(byh[h]["layer"] if h in byh else "?" for h in uncl) + Counter(
-            e["layer"] for e in unaccounted)
+        u_by_layer = Counter(byh[h]["layer"] for h in counted)
         m = {"unaccounted": len(unaccounted), "listed_twice": len(listed_twice), "miscounted": len(miscounted),
              "wrongly_unclassified": len(wrongly_uncl), "wrongly_set_aside": len(wrongly_aside),
-             "U": U, "N": N, "share": C.r6(share), "U_by_layer": dict(u_by_layer),
+             "U": U, "N": N, "share": C.r6(share), "off_site_entities": len(off.handles),
+             "U_by_layer": dict(u_by_layer),
              "ignored_by_layer": dict(Counter(e["layer"] for e in d.index["entities"]
                                               if e["derived_class"] == "ignore"))}
         bad = (unaccounted or listed_twice or miscounted or wrongly_uncl or wrongly_aside or share > ceiling)
@@ -210,7 +230,8 @@ def main(argv=None) -> None:
         if bad:
             fb.append(f"unaccounted {len(unaccounted)}, listed_twice {len(listed_twice)}, miscounted "
                       f"{len(miscounted)}, wrongly_unclassified {len(wrongly_uncl)}, wrongly_set_aside "
-                      f"{len(wrongly_aside)}; U = {U} of N = {N}, share {share:.4f} against the ceiling {ceiling}. "
+                      f"{len(wrongly_aside)}; U = {U} of N = {N}, share {share:.4f} against the ceiling {ceiling}; "
+                      f"{len(off.handles)} off-site entit(ies) are in neither U nor N. "
                       f"U by layer: {dict(u_by_layer)}.")
             if unaccounted:
                 fb.append("Source entities in no scene list: " + C.few(

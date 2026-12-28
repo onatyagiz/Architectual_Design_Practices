@@ -532,6 +532,45 @@ visible in a plan view.
   suspected. Five rounds had been accepted on screenshots and counts, and
   the first independent measurement found defects none of those showed.
 
+#### 23. The first round built against a verdict
+
+- **What prompted it:** the owner asked for the three faults confirmed in
+  round 5 to be fixed and a sixth round built and graded.
+- **How each fix travelled:** two of the three needed more than a change to
+  the pipeline. Leaving out what lies far from the site needed a
+  requirement (REQ-007), a rule in the specification, a check in the
+  scripts and a list in the scene file before the pipeline could be said to
+  be right. The label allowance became a contract field that both sides
+  read. Only the merge distance was a change to the pipeline alone, and
+  there the fault was a tolerance fixed in the code against the project's
+  own rule.
+- **The evaluator corrected the fix:** the first version of the off-site
+  rule listed only entities on layers in use. The new check counted 253
+  more, on an ignored layer, that the requirement also covers. The pipeline
+  was changed to list them.
+- **A fix that went too far:** to remove the last thin triangle the
+  assistant first thinned every line going into the terrain. That removed
+  the triangle and broke another criterion: 47 segments of a bank line were
+  no longer edges of the terrain. The thinning was cut back to the one
+  place that caused the triangle, a crossing point falling within a
+  millimetre of a line vertex, and both criteria then passed.
+- **Result:** round 6 has no criterion unmeasured. Passing for the first
+  time with a measurement behind them: every ground level lies on the
+  terrain (1,372 levels, no residual); 97.8% of contour length lies within
+  half a contour interval of the terrain, against 90% asked; no hole or
+  long triangle is unexplained; the interpolated ground is marked; the file
+  for SketchUp holds what the drawing holds and stays on the site.
+- **Still failing:** line points on curves, where the specification asks
+  for more than the chord tolerance allows (T-165); five small vegetation
+  outlines at the terrain's edge with kinks of 0.3 to 0.8 m, a fault not
+  seen before (T-169); and the check that the builder did not change the
+  protected folders, which fails by design while the framework itself is
+  being changed between rounds (T-168).
+- **Assistant's reading:** this is the loop the framework was designed
+  around, run for the first time: a verdict, changes made against it, and a
+  second verdict that shows what the changes did, including the one that
+  did harm.
+
 ## Themes
 
 These are the writer's readings of the events above (written by the

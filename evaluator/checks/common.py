@@ -2,8 +2,8 @@
 
 Implements the shared definitions of specs/evaluator-spec.md: D1 (frames and
 units), D5 (terrain sampling and topology), D6 (result records and common
-unknowns), D7 (marks on lines), and the reading of the three preparatory
-files. Nothing here imports the pipeline package or reads under pipeline/.
+unknowns), D7 (marks on lines), D9 (off-site entities), and the reading of the
+three preparatory files. Nothing here imports the pipeline package or reads under pipeline/.
 Every tolerance is read from the job contract.
 """
 
@@ -430,6 +430,62 @@ class Data:
         """Drawing entities of a feature (D3)."""
         ents = self.model["entities"]
         return [ents[i] for i in self.model["features"].get(f["id"], [])]
+
+
+# ---------------------------------------------------------------- off-site entities (D9)
+
+def result_status(ctx: Ctx, evidence_name: str, cid: str):
+    """Status of a criterion in another check's evidence file, or None when there is no record."""
+    data, _ = try_json(ctx.evidence / evidence_name)
+    if not isinstance(data, dict):
+        return None
+    rec = next((r for r in data.get("results") or [] if isinstance(r, dict) and r.get("id") == cid), None)
+    return rec.get("status") if rec else None
+
+
+class OffSite:
+    """D9: which model-space entities of the survey are far from the site, near it or undecided.
+
+    g2_passed: whether G2 passed. When it did not, the local origin cannot be relied on and no entity is off site."""
+
+    def __init__(self, data: Data, g2_passed: bool):
+        L = data.field("intake.max_origin_distance_m")
+        if not isinstance(L, (int, float)) or isinstance(L, bool):
+            raise Unknown("undecidable", "The contract's intake.max_origin_distance_m is not a number.")
+        self.L, self.t = float(L), data.tol("horizontal_m")
+        self.origin = data.offset[:2]
+        self.g2_passed = bool(g2_passed)
+        self.entries = [x for x in (data.scene.get("off_site") or []) if isinstance(x, dict)]
+        self.listed = {}                      # handle -> index of the first off_site entry that lists it
+        for k, x in enumerate(self.entries):
+            for h in x.get("handles") or []:
+                self.listed.setdefault(norm_handle(h), k)
+        self.kind, self.d, self.at = {}, {}, {}
+        for e in data.index["entities"]:
+            pts = [q[:2] for q in (e.get("trace") or [])] + [q[:2] for q in (e.get("corners") or [])]
+            if e.get("position"):
+                pts.append(e["position"][:2])
+            h = e["handle"]
+            if not pts:
+                self.kind[h] = "undecided"
+                continue
+            a = np.array(pts, float)
+            r = np.hypot(a[:, 0] - self.origin[0], a[:, 1] - self.origin[1])
+            k = int(np.argmax(r))
+            self.d[h], self.at[h] = float(r[k]), pt(a[k])
+            self.kind[h] = "far" if r[k] > self.L + self.t else "near" if r[k] <= self.L - self.t else "undecided"
+        self.handles = set()
+        if self.g2_passed:
+            self.handles = {h for h, k in self.kind.items()
+                            if k == "far" or (k == "undecided" and h in self.listed)}
+
+    def __contains__(self, handle) -> bool:
+        return handle in self.handles
+
+
+def off_site(data: Data) -> OffSite:
+    """D9 for a check other than check_intake.py: G2's status is read from evidence/intake.json."""
+    return OffSite(data, result_status(data.ctx, "intake.json", "G2") == "pass")
 
 
 # ---------------------------------------------------------------- plan geometry

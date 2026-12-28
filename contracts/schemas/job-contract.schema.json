@@ -134,6 +134,11 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "A label this close to a level is read as naming that level (REQ-015). Optional."
+        },
+        "level_label_match_m": {
+          "type": "number",
+          "minimum": 0,
+          "description": "The number a label states may differ from the level it names by this much (REQ-015). Optional."
         }
       }
     },

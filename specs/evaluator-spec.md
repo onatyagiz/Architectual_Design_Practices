@@ -1,6 +1,6 @@
 ---
-spec_version: 0.4.1
-requirements_version: 0.4.0
+spec_version: 0.5.0
+requirements_version: 0.5.0
 status: draft
 ---
 
@@ -63,6 +63,7 @@ clause in the second column. A `pass` says nothing about that clause.
 
 | Requirement | Clause not covered | Why | Who checks it instead |
 |---|---|---|---|
+| REQ-007 | Entities inside block definitions; an entity for which the survey index holds no point (a hatch, for example) | The evaluator indexes model-space entities and judges distance from their points (D9) | Pipeline tests |
 | REQ-010 | Rule and confidence for entities that are not in a feature | The scene file records them for features only | Pipeline tests |
 | REQ-011 | That a person confirmed the mapping for this survey, and that a saved profile did not | T5 reads the layer map's `confirmed` flag; who set it is not recorded | Orchestrator |
 | REQ-012 | Stop and ask when the ceiling is exceeded | The user's answer is recorded only as the builder's claim in the build log | Orchestrator |
@@ -182,7 +183,7 @@ repository's `.venv`:
 ```
 
 A script exits 0 when it wrote its evidence file, whatever the results, and 1
-otherwise. Shared code (D1, D5, D6, D7, and the reading of the three
+otherwise. Shared code (D1, D5, D6, D7, D9, and the reading of the three
 preparatory files) lives in `evaluator/checks/common.py`.
 
 | Script | Stage | Reads | Writes | Decides |
@@ -191,8 +192,8 @@ preparatory files) lives in `evaluator/checks/common.py`.
 | `survey_index.py` | 1, 2 | contract, layer map, survey | `evidence/survey_index.json` | nothing |
 | `read_model.py` | 1 | model copy, `scene.json`, `inputs.json` | `evidence/model.json` | nothing |
 | `check_process.py` | 1, 2 | `inputs.json` of this round, of the baseline round and of round n − 1; verdict of round n − 1; scene; `holdout.json`; survey index | `evidence/process.json` | X1, X2, X3, X4 |
-| `check_intake.py` | 1, 2 | contract, scene, build log, the three preparatory files | `evidence/intake.json` | G1, G2, G3, G4, G5 |
-| `check_completeness.py` | 1, 2 | contract, scene, survey index, model | `evidence/completeness.json` | C1, C2, C3 |
+| `check_intake.py` | 1, 2 | contract, scene, build log, the three preparatory files | `evidence/intake.json` | G1, G2, G3, G4, G5, G6 |
+| `check_completeness.py` | 1, 2 | contract, scene, survey index, model, `intake.json` | `evidence/completeness.json` | C1, C2, C3 |
 | `check_drawing.py` | 1 | contract, scene, survey index, model | `evidence/drawing.json` | L7, T6, M1 |
 | `check_review.py` | 1 | contract, scene, build log, survey index, model | `evidence/review.json` | T8 |
 | `check_terrain.py` | 1, 2 | contract, layer map, scene, build log, `holdout.json`, survey index, model, `intake.json`, `process.json`, `review.json` | `evidence/terrain.json` | P2, P3, P4, P6, P9, P10, P13, L8, T5 |
@@ -582,9 +583,11 @@ A naming label is a TEXT or MTEXT of derived class `note` whose content
 matches
 `^\s*([A-Za-z][A-Za-z ./-]*[A-Za-z])\s*=\s*([-+]?[0-9]+(\.[0-9]+)?)\s*m?\s*$`:
 a name of two letters or more, `=`, and a number. Its value is the number
-multiplied by the written-unit factor (D1). Its allowance is one unit of the
-last decimal place the number is written with, multiplied by the same
-factor, plus `tolerances.level_match_m`.
+multiplied by the written-unit factor (D1). Its allowance is the contract's
+`survey.level_label_match_m`. Where a contract written before the field
+existed lacks it, the allowance is one unit of the last decimal place the
+number is written with, multiplied by the same factor, plus
+`tolerances.level_match_m`.
 
 A ground level of kind `spot` is named when a naming label exists whose
 value differs from the level by no more than its allowance, and whose
@@ -596,6 +599,25 @@ within the allowance of the label's value is nearer in plan to the label's
 insertion point.
 
 The evaluator does not judge what the name means.
+
+### D9. Off-site entities
+
+The local origin is scene `origin_offset`, in the survey frame. The points
+of a model-space entity are its trace points, its corners and its insertion
+or location point, as the survey index holds them. d is the largest plan
+distance from the local origin to one of its points, L is
+`intake.max_origin_distance_m` and t is `tolerances.horizontal_m`.
+
+- The entity is far when d is above L + t. It must be listed in scene
+  `off_site`.
+- The entity is near when d is at most L − t. It must not be listed.
+- Any other entity, and an entity with no point in the survey index, is
+  undecided: the evaluator accepts it listed or not listed.
+
+An entity is off site when it is far, or is undecided and listed in scene
+`off_site`. A level is off site when the entity that carries its handle is.
+When G2 does not pass, the local origin cannot be relied on: no entity is
+off site, and G6 is `unknown`.
 
 ## Criteria
 
@@ -611,7 +633,8 @@ the audit's geometry (D3), with a tag in place of a drawing layer. A
 sentence that starts "Stage 2:" adds what differs.
 
 "Contract fields" lists what a criterion's own Method reads. Fields read
-through a shared definition are listed here once: `stage` (D0); `survey.drawing_units` and `survey.written_units` (D1); `survey.file`,
+through a shared definition are listed here once: `stage` (D0);
+`intake.max_origin_distance_m` (D9); `survey.drawing_units` and `survey.written_units` (D1); `survey.file`,
 `classification.layer_map` and `survey.contours_use` (D2);
 `tolerances.horizontal_m` and `tolerances.level_match_m` (D2, D3, D5).
 
@@ -773,6 +796,50 @@ through a shared definition are listed here once: `stage` (D0); `survey.drawing_
   geometry and to written values, `survey.written_units` not set for a
   drawing that is not in metres.
 
+### G6 — Entities far from the site are left out and listed
+
+- **Requirements:** REQ-007
+- **Stage:** 1
+- **Category:** intake
+- **Severity:** blocker
+- **Decided by:** code
+- **Method:** Five counts, with far, near and off site as D9 defines them,
+  whatever the entity's layer or derived class. `not_listed`: far entities
+  whose handle is in no `handles` list of scene `off_site`. `wrongly_listed`:
+  handles in scene `off_site` that are near entities, or are not in the
+  survey index. `no_reason`: handles in an `off_site` entry whose `reason`
+  is empty. `used_off_site`: off-site entities whose handle is in a scene
+  feature's `source.handles`, in `terrain.inputs`, in
+  `terrain.check_contours`, in a `source_handles` list of
+  `terrain.breaklines`, or in `top_levels`. `model_beyond_limit`: drawing
+  entities of D3, terrain triangles included, with a vertex whose plan
+  distance from the local origin is above L + t. The file for SketchUp is
+  measured by `dae_extent` in L9. Report, without deciding: the off-site
+  entities by layer and derived class, with the largest d and where it is
+  (`off_site_by_layer`, `farthest`); the undecided entities that are listed
+  (`undecided_listed`); and the number of far entities of derived class
+  `ignore`.
+- **Threshold:** `not_listed`, `wrongly_listed`, `no_reason`,
+  `used_off_site` and `model_beyond_limit` = 0, at
+  `intake.max_origin_distance_m` and `tolerances.horizontal_m`.
+- **Basis:** The distance is a contract placeholder; no vendor figure
+  exists. The rule comes from the first graded round, where three entities
+  hundreds of kilometres from the site were drawn.
+- **Contract fields:** `intake.max_origin_distance_m`,
+  `tolerances.horizontal_m`
+- **Script:** `evaluator/checks/check_intake.py`
+- **Evidence:** `evidence/intake.json`
+- **Not applicable when:** never
+- **Unknown when:** G2 does not pass.
+- **Feedback must state:** L and the local origin; the five counts; each
+  offending entity by handle, layer, type, derived class, d and the survey
+  coordinates of its farthest point; for `used_off_site` the scene list that
+  holds the handle; for `model_beyond_limit` the drawing entities by index
+  and layer. Likely causes: distance measured from the survey origin
+  instead of the local origin, only draped or only classified layers
+  tested, entity left out of the drawing and not listed, a whole layer
+  listed because one of its entities is far.
+
 ### C1 — Omission: every usable source entity of a feature class is in the model
 
 - **Requirements:** REQ-037, REQ-036
@@ -781,12 +848,15 @@ through a shared definition are listed here once: `stage` (D0); `survey.drawing_
 - **Severity:** blocker
 - **Decided by:** code
 - **Method:** For each feature class k (D4), the expected set is every
-  usable entity (D2) whose derived class is k. An entity is found as D4
+  usable entity (D2) whose derived class is k and that is not off site
+  (D9). An entity is found as D4
   says. The share for k is found ÷ expected. Each missing entity is labelled
   `not_claimed` (no feature of class k claims it) or `not_drawn` (E(f) is
   empty). Reported without deciding: `unresolved` entities that a feature
   claims (`heuristic_claims`, by class), and entities of a feature class
-  that are not usable (`unusable`, by layer and type; C3 accounts for them).
+  that are not usable (`unusable`, by layer and type; C3 accounts for them),
+  and the usable entities of a feature class that are off site (`off_site`,
+  by class; G6 decides whether they are rightly left out).
   The verdict's `per_class` takes `expected` and `found` from this check.
   Stage 2: an entity is found when a model feature's `survey_source` has
   class k and lists its handle.
@@ -844,7 +914,7 @@ through a shared definition are listed here once: `stage` (D0); `survey.drawing_
 
 ### C3 — Unclassified source entities are accounted for
 
-- **Requirements:** REQ-010, REQ-012, REQ-014
+- **Requirements:** REQ-010, REQ-012, REQ-014, REQ-007
 - **Stage:** 1
 - **Category:** completeness
 - **Severity:** major
@@ -854,16 +924,18 @@ through a shared definition are listed here once: `stage` (D0); `survey.drawing_
   `terrain.check_contours`; a `source_handles` list of `terrain.breaklines`;
   `withheld_levels`; `excluded_outliers`; `top_levels` (`handle` and
   `text_handle`); a `handles` list of `not_modelled`; a `handles` list of
+  `off_site`; a `handles` list of
   `unclassified`. `unaccounted`: model-space entities whose derived class is
   not `ignore` and that are not accounted for. `listed_twice`: handles in
-  `unclassified` that are also in another list. `miscounted`: `unclassified`
-  and `not_modelled` entries whose `count` differs from the length of
+  `unclassified` that are also in another list. `miscounted`: `unclassified`,
+  `not_modelled` and `off_site` entries whose `count` differs from the length of
   `handles`, or whose `layer` is not the layer of every handle.
   `wrongly_unclassified`: handles in `unclassified` whose derived class is
   `ignore`, or is `draped` with a usable type. `wrongly_set_aside`: handles
-  in `not_modelled` whose derived class is not `note`. U is the number of
-  handles in `unclassified` plus `unaccounted`. N is the number of
-  model-space entities. `share` is U ÷ N. Reported: the entities of derived
+  in `not_modelled` whose derived class is not `note`. Off-site entities (D9) count in neither U nor N: U is the number of
+  entities that are not off site and are in `unclassified` or in
+  `unaccounted`, and N is the number of model-space entities that are not
+  off site (`off_site_entities` reports how many are). `share` is U ÷ N. Reported: the entities of derived
   class `ignore`, by layer.
 - **Threshold:** `unaccounted` = 0; `listed_twice` = 0; `miscounted` = 0;
   `wrongly_unclassified` = 0; `wrongly_set_aside` = 0; `share` ≤
@@ -928,7 +1000,8 @@ through a shared definition are listed here once: `stage` (D0); `survey.drawing_
 - **Decided by:** code
 - **Method:** The deciding set is every ground level (D2) except: the
   handles in `holdout.json` on a validation build; the contours G4 confirms
-  as excluded; on a stage 1 job, the levels listed as
+  as excluded; the off-site levels (D9), counted as `off_site`; on a stage 1
+  job, the levels listed as
   `confirmed_not_ground` in `evidence/review.json` (T8), and no other level
   the builder left out, and none when that file is absent; and levels inside
   a building outline, further than
@@ -963,7 +1036,7 @@ through a shared definition are listed here once: `stage` (D0); `survey.drawing_
 - **Feedback must state:** which tolerance applied; n; each violating level
   by handle, kind, layer, survey coordinates, survey level, mesh level and
   signed residual; whether the residuals share one sign and size or cluster
-  in one area; the counts `beyond_terrain` and `inside_buildings`; for a
+  in one area; the counts `beyond_terrain`, `inside_buildings` and `off_site`; for a
   violating level of encoding `text`, the nearest other level text on its
   layer whose value the mesh does match, with the words "the marker may be
   paired with another text". Likely causes: vertical offset or unit error,
@@ -1657,7 +1730,7 @@ through a shared definition are listed here once: `stage` (D0); `survey.drawing_
 
 ### L9 — The file for SketchUp holds what the drawing holds
 
-- **Requirements:** REQ-058, REQ-042
+- **Requirements:** REQ-058, REQ-042, REQ-007
 - **Stage:** 1
 - **Category:** logical consistency
 - **Severity:** blocker
@@ -1999,11 +2072,13 @@ through a shared definition are listed here once: `stage` (D0); `survey.drawing_
 - **Threshold:** `not_a_level`, `no_reason`, `in_terrain`, `not_named`,
   `questions_incomplete` and `asked_and_left_out` = 0, at
   `tolerances.horizontal_m` and `tolerances.level_match_m`, with
-  `survey.level_label_reach_m` as the reach of a label.
+  `survey.level_label_reach_m` as the reach of a label and
+  `survey.level_label_match_m` as its allowance.
 - **Basis:** Design proposal, no published anchor. Owner decisions D-26 and
   D-27.
 - **Contract fields:** `tolerances.horizontal_m`, `tolerances.level_match_m`,
-  `survey.level_label_reach_m`, `survey.written_units`
+  `survey.level_label_reach_m`, `survey.level_label_match_m`,
+  `survey.written_units`
 - **Script:** `evaluator/checks/check_review.py`
 - **Evidence:** `evidence/review.json`
 - **Not applicable when:** never
@@ -2300,7 +2375,7 @@ build; a real verdict has one row per criterion that is run.
 
 ```json
 {
-  "spec_version": "0.4.1",
+  "spec_version": "0.5.0",
   "contract_id": "job-0042",
   "model_sha256": "3b7e1f0a9c4d2e6b8a5f7c1d0e9b3a2c4d6e8f0a1b3c5d7e9f1a2b4c6d8e0f13",
   "build_kind": "delivery",
@@ -2426,7 +2501,7 @@ when the fixture is made, is the record. Every reference contract carries `stage
 
 | Fixture | Stage | Content | Expected |
 |---|---|---|---|
-| `ref-check` | 1 | Sloping site with a bank. Contours used as a check; `validation.holdout_fraction` zero; one delivery round. A grid of spot levels with one enclosed gap wider than `terrain.max_level_gap_m` and an open bay at the edge; a building with levels on its outline; road and paving edges with levels on them; steps; walls, one with a height note; a retaining wall; fence, hedge, kerb, pond, boundary, service covers; a draped tree layer; a wall that runs beyond the levels; one level left alone beyond the edge; one level inside the building; coping levels further than R from every wall; a line drawn twice; a plan in millimetres with levels written in metres; three levels on the ground-level layer that labels name as cable heights, left out by the review; one level with no label that stands off its neighbours, kept and raised as a question; `model.dae` beside the drawing | `PASS`; P3, X4 and T7 `not_applicable` |
+| `ref-check` | 1 | Sloping site with a bank. Contours used as a check; `validation.holdout_fraction` zero; one delivery round. A grid of spot levels with one enclosed gap wider than `terrain.max_level_gap_m` and an open bay at the edge; a building with levels on its outline; road and paving edges with levels on them; steps; walls, one with a height note; a retaining wall; fence, hedge, kerb, pond, boundary, service covers; a draped tree layer; a wall that runs beyond the levels; one level left alone beyond the edge; one level inside the building; coping levels further than R from every wall; a line drawn twice; a plan in millimetres with levels written in metres; three levels on the ground-level layer that labels name as cable heights, left out by the review; one level with no label that stands off its neighbours, kept and raised as a question; one draped line further than `intake.max_origin_distance_m` from the site, left out and listed in scene `off_site`; `model.dae` beside the drawing | `PASS`; P3, X4 and T7 `not_applicable` |
 | `ref-build` | 1 | The same site with contours shaping the terrain and `validation.holdout_fraction` above zero, enough spot levels that the holdout reaches `validation.min_checkpoints_for_claim`; `round-1` validation and `round-2` delivery. Needs the holdout selector | `PASS` in both rounds; P9 `not_applicable` |
 | `ref-site` | 2 | The stage 2 reference of 0.2.0, with buildings as outlines | `PASS` |
 
@@ -2439,7 +2514,10 @@ Made from `ref-check` unless the defect names `ref-build`.
 | `g1-wrong-units` | Scene states drawing unit `mm`; contract and survey are otherwise | G1 | none |
 | `g1-stale-scene` | Scene `source.sha256` of another file | G1 | none |
 | `g2-offset-shift` | Scene `origin_offset` 0.5 m east of the true offset; drawing unchanged | G2 | L7, L8, C2, P12 |
-| `g2-far-site` | A stray entity far from the site; scene left at survey coordinates beyond the origin limit, offset zero | G2 | none |
+| `g2-far-site` | A stray entity far from the site; scene left at survey coordinates beyond the origin limit, offset zero | G2 | G6 `unknown` |
+| `g6-far-line-drawn` | The far draped line built, drawn in `model.dxf` and `model.dae`, and not listed | G6 | L9 |
+| `g6-far-line-not-listed` | The far draped line left out of the model and missing from scene `off_site` | G6 | C3 |
+| `g6-near-listed` | One fence on the site listed in scene `off_site` and not drawn | G6 | C1 |
 | `g3-degraded-flag` | DXF input, scene `source.degraded` true | G3 | none |
 | `g4-silent-outlier` | One contour off the interval, used as a check contour and not reported | G4 | none |
 | `g5-written-mm` | Levels written in metres read with the millimetre factor | G5 | P2, P5, P9, P11, P12 |
@@ -2527,7 +2605,7 @@ Made from `ref-site`. They cannot be built before T-202.
 ### Negative fixtures
 
 These must not trigger. They guard against failing a correct model. The
-first six are already part of `ref-check` and are named so that each has a
+first seven are already part of `ref-check` and are named so that each has a
 test of its own.
 
 | Fixture | Content | Expected |
@@ -2536,6 +2614,7 @@ test of its own.
 | `neg-edge-level` | A level with no two others within the gap of it, left out of the terrain | P2 `pass`, `beyond_terrain` 1 |
 | `neg-level-in-building` | A level inside a building outline | P2 and P12 `pass` |
 | `neg-line-drawn-twice` | One source line drawn twice, built twice | C2 and L7 `pass` |
+| `neg-off-site` | The far draped line, left out and listed | G6, C1, C3 and L9 `pass` |
 | `neg-named-levels` | The three named levels, left out of the terrain | T8 and P2 `pass`; `confirmed_not_ground` holds 3 |
 | `neg-delivery-only` | `validation.holdout_fraction` zero, one delivery round | P3 and X4 `not_applicable`, P3 `feedback` as fixed; verdict `PASS` |
 | `neg-level-terrace` | Flat triangles with a spot level at a corner | P4 `pass` |
@@ -2703,7 +2782,8 @@ Checks that rest on an untested assumption:
 Added in 0.4.0, for the owner:
 
 36. `survey.level_label_reach_m`, the largest distance between a level and
-    the label that names it, is a design value with no published anchor.
+    the label that names it, and `survey.level_label_match_m`, the largest
+    difference between them, are design values with no published anchor.
 37. REQ-015, "stands off the ground around it", has no distance in the
     contract. T8 confirms a level left out by its label alone and reports
     how far it stands from the terrain. A label that names the ground itself
@@ -2715,12 +2795,42 @@ Added in 0.4.0, for the owner:
     SketchUp shows the lines, the point crosses and the group names is
     unconfirmed, and L9 fails a file that uses any COLLADA element other
     than those the pipeline writes today.
-40. A label written to two decimal places names a level within one unit of
-    its last place (D8). A level further from its label than that is not
-    confirmed, and T8 fails where the builder left it out.
+40. Where the contract lacks `survey.level_label_match_m`, a label written
+    to two decimal places names a level within one unit of its last place
+    (D8). A level further from its label than that is not confirmed, and T8
+    fails where the builder left it out.
+
+Added in 0.5.0, for the owner:
+
+41. REQ-007 does not say whether the distance is in plan or in space. D9
+    measures it in plan, as G2 and L9 do.
+42. REQ-007 says "whatever its layer", so G6 fails a far entity on an
+    ignored layer that scene `off_site` does not list.
+43. An entity with no point in the survey index can be listed off site
+    without the evaluator being able to confirm it; G6 reports these and
+    C3 leaves them out of the unclassified share.
 
 ## Changelog
 
+- **0.5.0** (2026-12-28): Revised for requirements 0.5.0 (REQ-007 new,
+  REQ-015 revised). 45 criteria: 27 blocker, 17 major, 1 advisory. 35 run on
+  a stage 1 job (23 blocker, 12 major); the 32 of a stage 2 job are
+  unchanged. Nothing was renamed or removed.
+  - New: G6 (REQ-007, blocker, stage 1), decided by `check_intake.py` in
+    `evidence/intake.json`. D9 defines an off-site entity and is shared
+    code.
+  - C1 (`check_completeness.py`): off-site entities are not expected; new
+    reported field `off_site`.
+  - C3 (`check_completeness.py`): handles in scene `off_site` are accounted
+    for, its entries are tested by `miscounted`, and off-site entities
+    count in neither U nor N; new reported field `off_site_entities`. The
+    script now reads `intake.json` for the status of G2.
+  - P2 (`check_terrain.py`): off-site levels leave the deciding set; new
+    reported field `off_site`.
+  - L9 also cites REQ-007; its measurement is unchanged.
+  - D8 and T8 (`check_review.py`): the allowance of a naming label is
+    `survey.level_label_match_m`; the derived allowance is the fallback for
+    a contract that lacks the field.
 - **0.4.1** (2026-12-19): The contract now has
   `survey.level_label_reach_m`, so T8 cites it as an ordinary contract
   field. The fallback for a contract that lacks it stays in D8. Open

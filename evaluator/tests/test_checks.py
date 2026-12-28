@@ -93,8 +93,10 @@ def clean(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def base(tmp_path_factory):
-    """The round the defects are seeded into: a gap in the levels, and a level a label names as a cable."""
-    job, info = build_job(tmp_path_factory.mktemp("base"), "base", gap=(40, 16, 64, 40), cable=True)
+    """The round the defects are seeded into: a gap in the levels, a level a label names as a cable, and a
+    fence line tens of kilometres from the site."""
+    job, info = build_job(tmp_path_factory.mktemp("base"), "base", gap=(40, 16, 64, 40), cable=True,
+                          stray=(50000.0, 60000.0))
     return job, info, evaluate(job)
 
 
@@ -120,7 +122,7 @@ def test_the_chain_runs_on_a_clean_job_and_its_verdict_is_valid(clean):
     job, _, verdict = clean
     stage1 = [cid for cid, c in common.spec()["criteria"].items() if 1 in c["stages"]]
     assert [r["id"] for r in verdict["criteria"]] == stage1          # one row for each, in the specification's order
-    assert "T8" in stage1 and "L9" in stage1
+    assert {"T8", "L9", "G6"} <= set(stage1) and len(stage1) == 35
     assert verdict["spec_version"] == common.spec()["version"] and verdict["contract_id"] == "clean"
     assert verdict["build_kind"] == "delivery" and verdict["round"] == 1
     assert verdict["model_sha256"] == common.sha256_file(job / "round-1" / "build" / "model.dxf")
@@ -300,3 +302,74 @@ def test_a_file_for_sketchup_that_differs_from_the_drawing_fails_its_check(seede
     m = after["L9"]["measured"]
     assert m["faces_missing"] + m["dae_terrain_missing"] + m["dae_segments_missing"] + m["points_missing"] > 0
     assert after["L7"]["status"] == "pass"                           # the drawing itself is untouched
+
+
+def edit_scene(job: Path, change) -> None:
+    path = job / "round-1" / "build" / "scene.json"
+    scene = json.loads(path.read_text(encoding="utf-8"))
+    change(scene)
+    path.write_text(json.dumps(scene), encoding="utf-8")
+
+
+def test_an_entity_far_from_the_site_that_is_left_out_and_listed_passes(base):
+    _, info, verdict = base
+    by = rows(verdict)
+    stray = info["features"]["stray"]
+    assert [by[c]["status"] for c in ("G6", "C1", "C3", "L9", "G2")] == ["pass"] * 5
+    g6 = by["G6"]["measured"]
+    assert (g6["far"], g6["off_site"], g6["listed"]) == (1, 1, 1) and g6["farthest"]["handle"] == stray
+    assert g6["farthest"]["d"] > g6["L"]
+    assert by["C1"]["measured"]["off_site"] == {"fence": 1}          # not expected in the drawing
+    assert by["C3"]["measured"]["off_site_entities"] == 1            # and in neither U nor N
+    assert by["P2"]["measured"]["off_site"] == 0
+
+
+def test_a_far_entity_that_the_scene_does_not_list_fails_the_off_site_check(seeded):
+    job, info, before = seeded
+    assert before["G6"]["status"] == "pass"
+    stray = info["features"]["stray"]
+
+    def unlist(scene):
+        assert [o["handles"] for o in scene["off_site"]] == [[stray]]
+        scene["off_site"] = []
+
+    edit_scene(job, unlist)
+    after = rows(evaluate(job))
+    assert after["G6"]["status"] == "fail"
+    m = after["G6"]["measured"]
+    assert (m["not_listed"], m["wrongly_listed"], m["used_off_site"], m["model_beyond_limit"]) == (1, 0, 0, 0)
+    assert after["G6"]["affected"] == [f"handle:{stray}"]
+    assert after["C3"]["status"] == "fail" and after["C3"]["measured"]["unaccounted"] == 1
+    assert after["C1"]["status"] == "pass"                           # far, so still not expected in the drawing
+
+
+def test_an_entity_on_the_site_listed_as_off_site_fails_the_off_site_check(seeded):
+    job, _, before = seeded
+    assert before["G6"]["status"] == "pass"
+    scene = json.loads((job / "round-1" / "build" / "scene.json").read_text(encoding="utf-8"))
+    wall = next(f for f in scene["features"] if f["class"] == "wall")
+    handle = wall["source"]["handles"][0]
+
+    def list_it(scene):
+        scene["off_site"].append({"layer": wall["source"]["layer"], "count": 1, "handles": [handle],
+                                  "reason": "further than the limit from the site"})
+
+    edit_scene(job, list_it)
+    after = rows(evaluate(job))
+    assert after["G6"]["status"] == "fail"
+    assert after["G6"]["measured"]["wrongly_listed"] == 1 and after["G6"]["measured"]["not_listed"] == 0
+    assert f"handle:{handle.upper()}" in after["G6"]["affected"]
+    assert after["G6"]["measured"]["off_site"] == 1                  # a near entity is not off site for being listed
+
+
+def test_the_off_site_check_is_unknown_when_the_local_origin_cannot_be_relied_on(seeded):
+    job, _, before = seeded
+
+    def shift(scene):
+        scene["origin_offset"][0] += 0.5
+
+    edit_scene(job, shift)
+    after = rows(evaluate(job))
+    assert after["G2"]["status"] == "fail"
+    assert after["G6"]["status"] == "unknown" and after["G6"]["unknown_cause"] == "builder-input"
+    assert after["C1"]["measured"]["off_site"] == {}                 # with G2 failed, no entity is off site

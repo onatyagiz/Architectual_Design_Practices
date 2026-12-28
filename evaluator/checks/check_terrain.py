@@ -1,6 +1,6 @@
 """Terrain criteria P2, P3, P4, P6, P9, P10, P13, L8, T5. Writes evidence/terrain.json.
 
-Reads intake.json (G4's lists), process.json (X3, X4) and review.json (T8's
+Reads intake.json (G4's lists, and G2's status for D9), process.json (X3, X4) and review.json (T8's
 confirmed_not_ground) where the Methods name those results.
 """
 
@@ -85,7 +85,8 @@ def main(argv=None) -> None:
         import shapely
         th = d.tol("horizontal_m")
         ground = d.ground_levels()
-        out = {"holdout": set(), "contours": set(), "not_ground": set(), "inside": []}
+        out = {"holdout": set(), "contours": set(), "not_ground": set(), "inside": [], "off_site": []}
+        off = C.off_site(d)
         if ctx.kind == "validation" and (ctx.c("validation.holdout_fraction") or 0) > 0:
             data, err = C.try_json(ctx.job / "holdout.json")
             if data is None:
@@ -105,7 +106,12 @@ def main(argv=None) -> None:
         keep = []
         for l in ground:
             h = l["handle"]
-            if h in out["holdout"] or h in out["contours"] or h in out["not_ground"]:
+            if h in out["holdout"] or h in out["contours"]:
+                continue
+            if h in off:
+                out["off_site"].append(h)
+                continue
+            if h in out["not_ground"]:
                 continue
             if polys:
                 p = shapely.Point(l["x"], l["y"])
@@ -213,7 +219,8 @@ def main(argv=None) -> None:
                           "terrain.max_level_gap_m")
         dec = deciding()
         levels = dec["levels"]
-        m = {"inside_buildings": len(dec["inside"]), "confirmed_not_ground_left_out": len(dec["not_ground"]),
+        m = {"inside_buildings": len(dec["inside"]), "off_site": len(dec["off_site"]),
+             "confirmed_not_ground_left_out": len(dec["not_ground"]),
              "tolerance_applied": f"tolerances.{tol_name}"}
         if not levels:
             raise C.Unknown("undecidable", "The deciding set is empty: the survey gives no ground level to compare "
@@ -264,12 +271,14 @@ def main(argv=None) -> None:
                "outside_mesh": [{"handle": l["handle"], "layer": l["layer"], "at": [l["x"], l["y"]],
                                  "survey_level": l["z"]} for l in outside_mesh],
                "beyond_terrain": [l["handle"] for l in beyond], "inside_buildings": dec["inside"],
+               "off_site": dec["off_site"],
                "left_out_confirmed_not_ground": sorted(dec["not_ground"])}
         fb = []
         if viol or outside_mesh:
             fb.append(f"The tolerance applied is {tol} m (tolerances.{tol_name}); n = {len(rows)} levels measured. "
                       f"{len(viol)} level(s) miss the terrain by more than the tolerance and {len(outside_mesh)} "
-                      f"lie outside the mesh. beyond_terrain {len(beyond)}, inside_buildings {len(dec['inside'])}.")
+                      f"lie outside the mesh. beyond_terrain {len(beyond)}, inside_buildings {len(dec['inside'])}, "
+                      f"off_site {len(dec['off_site'])}.")
             if viol:
                 signs = {1 if r > 0 else -1 for _, _, r in viol}
                 worst = sorted(viol, key=lambda x: -abs(x[2]))

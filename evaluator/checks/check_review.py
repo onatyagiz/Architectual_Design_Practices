@@ -18,8 +18,11 @@ SCRIPT = "evaluator/checks/check_review.py"
 NAMING = re.compile(r"^\s*([A-Za-z][A-Za-z ./-]*[A-Za-z])\s*=\s*([-+]?[0-9]+(\.[0-9]+)?)\s*m?\s*$")
 
 
-def naming_labels(index: dict, fw: float, lm: float) -> list:
-    """D8: the naming labels of the survey, with value and allowance in metres."""
+def naming_labels(index: dict, fw: float, lm: float, match=None) -> list:
+    """D8: the naming labels of the survey, with value and allowance in metres.
+
+    match: the contract's survey.level_label_match_m, or None for a contract written before the field existed;
+    the allowance is then one unit of the last decimal place written, plus tolerances.level_match_m."""
     out = []
     for e in index["entities"]:
         if e["derived_class"] != "note" or e["type"] not in ("TEXT", "MTEXT") or not e.get("position"):
@@ -30,7 +33,8 @@ def naming_labels(index: dict, fw: float, lm: float) -> list:
         number = m.group(2)
         decimals = len(number.split(".")[1]) if "." in number else 0
         out.append({"handle": e["handle"], "text": e["text"].strip(), "name": m.group(1),
-                    "value": float(number) * fw, "allowance": 10.0 ** -decimals * fw + lm,
+                    "value": float(number) * fw,
+                    "allowance": match if match is not None else 10.0 ** -decimals * fw + lm,
                     "x": e["position"][0], "y": e["position"][1]})
     return out
 
@@ -44,7 +48,9 @@ def main(argv=None) -> None:
         d.need("contract", "scene", "log", "index", "model", written=True)
         th, lm = d.tol("horizontal_m"), d.tol("level_match_m")
         thr = C.threshold(ctx, "T8", "tolerances.horizontal_m", "tolerances.level_match_m",
-                          "survey.level_label_reach_m", "survey.written_units")
+                          "survey.level_label_reach_m", "survey.level_label_match_m", "survey.written_units")
+        match = ctx.c("survey.level_label_match_m")
+        match = float(match) if isinstance(match, (int, float)) and not isinstance(match, bool) else None
         reach = ctx.c("survey.level_label_reach_m")
         from_contract = isinstance(reach, (int, float)) and not isinstance(reach, bool)
         fw = C.UNIT_FACTORS[d.index["written_unit"]]
@@ -66,7 +72,7 @@ def main(argv=None) -> None:
         reasons = {nh(x.get("handle")): x.get("reason") for x in d.scene.get("excluded_outliers") or []}
 
         # D8
-        labels = naming_labels(d.index, fw, lm)
+        labels = naming_labels(d.index, fw, lm, match)
         sxy = np.array([[l["x"], l["y"]] for l in spots], float).reshape(-1, 2)
         sz = np.array([l["z"] for l in spots], float)
         named = {}       # handle -> {label, distance}
@@ -142,6 +148,8 @@ def main(argv=None) -> None:
              "confirmed_not_ground": len(confirmed), "naming_labels": len(labels),
              "named_and_kept": len([h for h in named if h not in entry_of]),
              "label_reach_from": "contract survey.level_label_reach_m" if from_contract else "fallback of D8",
+             "label_allowance_from": ("contract survey.level_label_match_m" if match is not None
+                                      else "fallback of D8"),
              "build_log_not_ground": log_ng, "build_log_not_ground_equals_X": log_ng == len(X),
              "build_log_questions": log_q, "build_log_questions_equals_Q": log_q == len(Q)}
         bad = sorted(set(not_a_level + no_reason + in_terrain + not_named + asked_left))

@@ -1,6 +1,6 @@
 # Requirements: 2D survey to 3D site model
 
-Version: 0.4.0
+Version: 0.5.0
 
 This file is the single source of requirements. The builder works to it, and
 `specs/evaluator-spec.md` is derived from it by the `evaluator-spec-writer`
@@ -23,6 +23,14 @@ Conventions:
 
 Sources for the reasoning behind these statements are in
 `reports/SketchUp survey to 3D automation.md`.
+
+## Changes in 0.5.0
+
+From the first graded round (T-162, T-164).
+
+- New: REQ-007 (entities far from the site are left out and listed).
+- Revised: REQ-015 (when a label names a level is set by two contract
+  fields).
 
 ## Changes in 0.4.0
 
@@ -84,6 +92,12 @@ automated input.
   be read in `contract:survey.written_units`, and geometry in the drawing
   units. If the drawing is not in metres and the unit of written values is
   not set, then the pipeline shall stop and ask (D-02).
+- **REQ-007** `[1]` An entity with a point further than
+  `contract:intake.max_origin_distance_m` from the local origin lies off the
+  site. It shall be left out of the terrain, the drawing and the file
+  SketchUp opens, whatever its layer, and the scene file shall list it by
+  handle with that reason. It shall not count towards the unclassified
+  share.
 
 ## Classification
 
@@ -109,7 +123,10 @@ automated input.
 - **REQ-015** `[1]` Before the terrain is built, the pipeline shall review
   the levels the user confirmed as ground (D-26). A level that the drawing
   itself names as something other than ground, and that stands off the
-  ground around it, shall be left out of the terrain without asking. The
+  ground around it, shall be left out of the terrain without asking. A label
+  names a level when it lies within `contract:survey.level_label_reach_m` of
+  the level in plan and the number it states differs from the level by no
+  more than `contract:survey.level_label_match_m`. The
   build log shall name each level left out and give the reason, and no level
   left out shall be a vertex of the terrain.
 - **REQ-016** `[1]` A level the review cannot explain shall be kept, and

@@ -1,4 +1,4 @@
-"""Intake criteria G1 to G5. Writes evidence/intake.json."""
+"""Intake criteria G1 to G6. Writes evidence/intake.json."""
 
 from __future__ import annotations
 
@@ -30,6 +30,7 @@ def numbers_at(entity: dict) -> list:
 def main(argv=None) -> None:
     ctx = C.Ctx(SCRIPT, argv)
     d = C.Data(ctx)
+    state = {}
 
     def g1():
         d.need("contract", "inputs", "scene", "index")
@@ -316,8 +317,128 @@ def main(argv=None) -> None:
                         affected=[f"{e['class']}:{e['feature']}" for e in errors],
                         feedback=" ".join(fb)), {"dimension_unit_errors": errors}
 
+    def g2_kept():
+        try:
+            rec, det = g2()
+        except C.Unknown as u:
+            state["G2"] = C.unknown("G2", u.cause, u.reason)
+            raise
+        state["G2"] = rec
+        return rec, det
+
+    def g6():
+        d.need("contract", "scene", "index", "model")
+        thr = C.threshold(ctx, "G6", "intake.max_origin_distance_m", "tolerances.horizontal_m")
+        g2r = state.get("G2")
+        if g2r is None or g2r["status"] != "pass":
+            cause = "builder-input" if g2r and g2r["status"] == "fail" else (g2r or {}).get("unknown_cause")
+            raise C.Unknown(cause or "evaluator-environment",
+                            f"G2 did not pass ({g2r['status'] if g2r else 'no result'}), so the local origin cannot "
+                            "be relied on and no entity can be called off site (D9).")
+        off = C.OffSite(d, True)
+        L, t, origin = off.L, off.t, off.origin
+        byh = d.by_handle
+
+        def row(h, **extra):
+            e = byh.get(h)
+            base = {"handle": h, "layer": e["layer"] if e else None, "type": e["type"] if e else None,
+                    "derived_class": e["derived_class"] if e else None,
+                    "d": C.r6(off.d[h]) if h in off.d else None, "farthest_point": off.at.get(h)}
+            base.update(extra)
+            return base
+
+        not_listed = [row(h) for h, k in off.kind.items() if k == "far" and h not in off.listed]
+        wrongly_listed = [row(h, why="near the site" if h in byh else "not in the survey index")
+                          for h in off.listed if h not in byh or off.kind.get(h) == "near"]
+        no_reason = []
+        for x in off.entries:
+            if not str(x.get("reason") or "").strip():
+                no_reason += [row(C.norm_handle(h)) for h in x.get("handles") or []]
+        scene, terr = d.scene, d.scene["terrain"]
+        lists = {}
+
+        def holds(name, handles):
+            for h in handles:
+                lists.setdefault(C.norm_handle(h), []).append(name)
+
+        for f in d.features():
+            holds(f"features[{f.get('id')}].source.handles", (f.get("source") or {}).get("handles") or [])
+        for key, hs in (terr.get("inputs") or {}).items():
+            if isinstance(hs, list):
+                holds(f"terrain.inputs.{key}", hs)
+        holds("terrain.check_contours", terr.get("check_contours") or [])
+        for b in terr.get("breaklines") or []:
+            holds("terrain.breaklines.source_handles", b.get("source_handles") or [])
+        for x in scene.get("top_levels") or []:
+            holds("top_levels", [h for h in (x.get("handle"), x.get("text_handle")) if h])
+        used = [row(h, scene_lists=sorted(set(lists[h]))) for h in sorted(off.handles) if h in lists]
+        beyond = []
+        for e in d.model["entities"]:
+            if not e["vertices"]:
+                continue
+            v = np.array(e["vertices"], float)
+            r = np.hypot(v[:, 0] - origin[0], v[:, 1] - origin[1])
+            if r.max() > L + t:
+                beyond.append({"entity": e["i"], "layer": e["layer"], "type": e["type"], "d": C.r6(r.max()),
+                               "at": C.pt(v[int(np.argmax(r))][:2])})
+        by_layer = {}
+        for h in sorted(off.handles):
+            e = byh[h]
+            g = by_layer.setdefault(f"{e['layer']} ({e['derived_class']})", {"count": 0, "largest_d": None})
+            g["count"] += 1
+            if h in off.d and (g["largest_d"] is None or off.d[h] > g["largest_d"]):
+                g["largest_d"], g["at"], g["handle"] = C.r6(off.d[h]), off.at[h], h
+        far = [h for h, k in off.kind.items() if k == "far"]
+        farthest = max((h for h in off.handles if h in off.d), key=lambda h: off.d[h], default=None)
+        undecided_listed = [row(h) for h in off.listed if off.kind.get(h) == "undecided"]
+        m = {"L": L, "local_origin": C.pt(d.offset), "not_listed": len(not_listed),
+             "wrongly_listed": len(wrongly_listed), "no_reason": len(no_reason), "used_off_site": len(used),
+             "model_beyond_limit": len(beyond), "entities": len(off.kind), "far": len(far),
+             "off_site": len(off.handles), "listed": len(off.listed), "off_site_by_layer": by_layer,
+             "farthest": row(farthest) if farthest else None, "undecided_listed": len(undecided_listed),
+             "far_ignored": sum(1 for h in far if byh[h]["derived_class"] == "ignore")}
+        bad = not_listed or wrongly_listed or no_reason or used or beyond
+
+        def say(r):
+            at = C.en(*r["farthest_point"][:2]) if r.get("farthest_point") else "no point"
+            return (f"handle {r['handle']} ({r['type']} on layer {r['layer']}, class {r['derived_class']}, "
+                    f"d {r['d']} m, farthest point {at})")
+
+        fb = []
+        if bad:
+            fb.append(f"L = {L} m from the local origin {C.pt(d.offset)[:2]}. not_listed {len(not_listed)}, "
+                      f"wrongly_listed {len(wrongly_listed)}, no_reason {len(no_reason)}, used_off_site {len(used)}, "
+                      f"model_beyond_limit {len(beyond)}.")
+            if not_listed:
+                fb.append("Far entities that scene off_site does not list: " + C.few([say(r) for r in not_listed], 8)
+                          + ".")
+            if wrongly_listed:
+                fb.append("Listed in scene off_site although " + C.few(
+                    [say(r) + f": {r['why']}" for r in wrongly_listed], 8) + ".")
+            if no_reason:
+                fb.append("Listed with no reason: " + C.few([say(r) for r in no_reason], 8) + ".")
+            if used:
+                fb.append("Off-site entities the scene still uses: " + C.few(
+                    [say(r) + " in " + ", ".join(r["scene_lists"]) for r in used], 8) + ".")
+            if beyond:
+                fb.append("Drawing entities beyond the limit: " + C.few(
+                    [f"entity {b['entity']} ({b['type']} on {b['layer']}, {b['d']} m, at {C.en(*b['at'])})"
+                     for b in beyond], 8) + ".")
+            fb.append("Likely cause: " + (
+                "entity left out of the drawing and not listed." if not_listed and not beyond and not used
+                else "a whole layer listed because one of its entities is far."
+                if wrongly_listed and not (not_listed or beyond or used) else "cause not determined."))
+        aff = ([f"handle:{r['handle']}" for r in not_listed + wrongly_listed + no_reason + used]
+               + [f"entity:{b['entity']}" for b in beyond])
+        return C.record("G6", "fail" if bad else "pass", m, thr, affected=list(dict.fromkeys(aff)),
+                        feedback=" ".join(fb)), {
+            "not_listed": not_listed, "wrongly_listed": wrongly_listed, "no_reason": no_reason,
+            "used_off_site": used, "model_beyond_limit": beyond[:5000], "undecided_listed": undecided_listed,
+            "off_site": sorted(off.handles)}
+
     stage = d.stage
-    results, details = C.run_criteria(ctx, stage, {"G1": g1, "G2": g2, "G3": g3, "G4": g4, "G5": g5})
+    results, details = C.run_criteria(ctx, stage, {"G1": g1, "G2": g2_kept, "G3": g3, "G4": g4, "G5": g5,
+                                                   "G6": g6})
     C.write_evidence(ctx, "intake.json", stage, results, details)
     print(f"{SCRIPT}: " + ", ".join(f"{r['id']} {r['status']}" for r in results))
 
