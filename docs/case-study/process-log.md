@@ -29,14 +29,26 @@ only added to.
 
 ## Where things stand
 
-As of the last entry below (19 December 2026): the repository holds a
-research report, a requirements list, a job contract with schemas, three
-agent definitions, an evaluator specification, and a Python pipeline that
-turns a survey drawing into a scene file and a 3D drawing for ZWCAD or
-AutoCAD. The pipeline has been run on three real drawings. SketchUp output
-(stage 2) has not been started. The builder and evaluator loop has not yet
-been run end to end on a real survey; the real runs so far used the pipeline
-directly.
+As of the last entry below (28 December 2026):
+
+- **In the repository:** a research report; a requirements list (0.5.0); a
+  job contract with schemas; three agent definitions; an evaluator
+  specification (0.5.0: 45 criteria, 35 of them run on a stage 1 job); the
+  evaluator's check scripts for stage 1; and a Python pipeline that turns a
+  survey drawing into a scene file, a 3D drawing for ZWCAD or AutoCAD and a
+  file SketchUp opens.
+- **Run so far:** the pipeline on three real drawings, and six rounds on
+  the test-area crop. Rounds 5 and 6 were graded by the check scripts. Both
+  verdicts are `ESCALATE`. Round 6 has three blockers failing and no
+  criterion unmeasured (entry 23).
+- **Not done:** the file for SketchUp has not been opened in SketchUp.
+  Stage 2, a SketchUp model built by the framework, has not been started.
+  The check scripts do not cover stage 2 or validation builds, and the
+  evaluator is not calibrated: the clean synthetic survey does not pass it
+  (T-166).
+- **How the rounds were run:** by the main session, which ran the pipeline
+  and the check scripts itself. The builder and evaluator agents have not
+  yet run the loop between themselves on a real survey.
 
 ## Timeline
 
@@ -570,6 +582,24 @@ visible in a plan view.
   around, run for the first time: a verdict, changes made against it, and a
   second verdict that shows what the changes did, including the one that
   did harm.
+
+*Note, 28 December 2026: entry 23 records work done on 28 December, not
+19 December as the date heading above it suggests. Entries 20 to 22 are
+from 19 December.*
+
+### 28 December 2026
+
+#### 24. Every session starts from the shared copy
+
+- **What prompted it:** the owner asked that every session begin by pulling
+  `main` from GitHub, and that the project's instructions say so.
+- **What changed:** the instructions for the main session now put that
+  first, with two conditions the assistant added: unfinished local work is
+  reported and kept, never discarded to get to `main`; and if `main` cannot
+  be brought up to date cleanly the session stops and says so.
+- **Why it matters here:** this session had resumed nine days after its
+  last work, on a branch that was not yet merged, with the browser signed
+  out of GitHub so that no pull request could be opened.
 
 ## Themes
 
