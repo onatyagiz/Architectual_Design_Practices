@@ -1,6 +1,6 @@
 # Requirements: 2D survey to 3D site model
 
-Version: 0.5.0
+Version: 0.6.0
 
 This file is the single source of requirements. The builder works to it, and
 `specs/evaluator-spec.md` is derived from it by the `evaluator-spec-writer`
@@ -23,6 +23,18 @@ Conventions:
 
 Sources for the reasoning behind these statements are in
 `reports/SketchUp survey to 3D automation.md`.
+
+## Changes in 0.6.0
+
+Heights of walls, fences and hedges from the labels beside them (D-30 to
+D-33; T-130, T-135).
+
+- New: REQ-017 (the first stage reports, layer by layer, the texts that
+  state a height).
+- Revised: REQ-032 (a fence or hedge takes its height as a wall does) and
+  REQ-039 (rewritten: which text is a height label, what its number is, how
+  the top runs between labels and along a run of several lines). REQ-039's
+  two open points are settled by D-31 and D-32.
 
 ## Changes in 0.5.0
 
@@ -133,6 +145,16 @@ automated input.
   the build log shall raise it as a question that states the default taken
   (D-27). A question shall not stop the build, and a level shall never be
   left out for standing off its neighbours alone.
+- **REQ-017** `[1]` Before the build, and before the user confirms the layer
+  map, the pipeline shall read the text on every layer of the survey,
+  whatever class the layer has, and report for each layer how many texts
+  state a height beside a wall, fence or hedge (REQ-039): how many give a
+  height above the ground, how many the level of the top, how many cannot
+  be settled, how many lie beside no such line, and the forms of wording
+  found. When the map is confirmed the report shall be made again with the
+  classes as confirmed, written to the job folder and shown to the user. A
+  layer the map sets to be ignored shall be reported like any other, with
+  the statement that its labels will not be used.
 
 ## Terrain
 
@@ -193,8 +215,8 @@ automated input.
   shall also appear in the terrain as a breakline along each face, at the
   level of the ground on that side.
 - **REQ-032** `[1, 2]` Each fence and hedge shall be built along the surveyed
-  line and shall follow the terrain, with its height from a surveyor's note
-  where one lies beside it (D-13) or else from contract defaults.
+  line and shall follow the terrain, with its height from the labels beside
+  it as REQ-039 states for a wall, or else from contract defaults.
 - **REQ-033** `[1]` Trees shall not be built as objects in stage 1: trunk
   positions and canopy outlines shall be laid on the terrain (D-20). `[2]`
   Each tree shall be an instance of a shared component definition placed at
@@ -216,12 +238,36 @@ automated input.
   flagged as assumed on the entity and listed in the build log; it shall
   never be reported as measured. In the 3D drawing, a feature with an assumed
   height shall be on a layer that says so.
-- **REQ-039** `[1, 2]` Where the survey gives coping heights along a wall,
-  the top of the wall shall run between them, interpolated along the length
-  of the wall (D-21). `[NEEDS CLARIFICATION]` What the top does beyond the
-  first and last height, where a wall has none (Q-03), and how a coping
-  height is recognised on a shared label layer (Q-12). Not built yet (T-130,
-  T-135).
+- **REQ-039** `[1, 2]` A wall, fence or hedge shall take its height from
+  the texts that state it (D-21, D-25, D-30 to D-33).
+  (a) A text is a height label when it states a height and lies within
+  `contract:survey.height_label_reach_m` of the line in plan, whatever layer
+  it is on, unless the layer is ignored. A text states a height when it
+  holds a number followed by `mh`, `h` or `high` or preceded by `H`, `HT`,
+  `HGT` or `HEIGHT`, which is a height above the ground at that spot; or a
+  number followed by `m`. A number followed by `m` is the level of the top
+  when it stands above the ground at the line by more than zero and no more
+  than `contract:survey.height_label_max_m`, and a height above the ground
+  when it is itself more than zero and no more than that. A text of the
+  form `name = number` whose name is not a word for height states no
+  height, and neither does a bare number. A label goes to the nearest such
+  line; a label that says hedge goes to a hedge and no other label does.
+  (b) Each label marks its height at the point of the line nearest to it,
+  and the line shall have a point within
+  `contract:tolerances.horizontal_m` of it. Between two labels the top shall
+  run evenly along the line from one to the other: as a straight run of
+  level between two levels of the top, and otherwise as a height above the
+  ground that changes evenly. Before the first label and after the last the
+  height above the ground shall stay as that label gives it.
+  (c) Lines of one class whose ends meet within
+  `contract:tolerances.horizontal_m`, where no third line of that class
+  ends, are one run, and the labels of the run set the top of every
+  line in it.
+  (d) A line in a run with no usable label shall take the contract default,
+  flagged as assumed (REQ-038). A text that states a height and is not used
+  shall be listed with the reason, and shall not be counted as built.
+  (e) A level on a layer the user gave the role of top levels is not yet
+  used as a height label (T-130).
 
 ## Integration
 

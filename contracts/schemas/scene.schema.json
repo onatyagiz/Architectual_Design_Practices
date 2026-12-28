@@ -503,6 +503,66 @@
             },
             "follows_terrain": {
               "type": "boolean"
+            },
+            "tops": {
+              "type": "array",
+              "description": "For a wall, fence or hedge whose height the survey states in labels beside it (REQ-039): the level of its top at each of `points`, in the same order. The feature then has no `dimensions.height`. The labels are in `height_marks`, on this feature or on another feature of its `height_run`.",
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "height_run": {
+          "type": "array",
+          "description": "Present on a feature whose height comes from labels and whose run has several features: the ids of the features of the run, in order along it. A run is the walls, fences or hedges of one class that meet end to end where no third one ends (REQ-039). The labels of every feature in the run set the top of each.",
+          "minItems": 2,
+          "items": {
+            "type": "string"
+          }
+        },
+        "height_marks": {
+          "type": "array",
+          "description": "The labels that state the height of this feature (REQ-039), in order along the line. `kind` says what the number is: `height`, the height above the ground at that spot, or `top_level`, the level of the top. `value` is the number in metres, `point` the point of the line nearest the label, and `height` the height above the ground the label gives there.",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "handle",
+              "layer",
+              "text",
+              "kind",
+              "value",
+              "point",
+              "height"
+            ],
+            "properties": {
+              "handle": {
+                "type": "string"
+              },
+              "layer": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "height",
+                  "top_level"
+                ]
+              },
+              "value": {
+                "type": "number"
+              },
+              "point": {
+                "$ref": "#/$defs/point3"
+              },
+              "height": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
             }
           }
         },

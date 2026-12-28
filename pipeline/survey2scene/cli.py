@@ -144,6 +144,45 @@ def cmd_tiles(args) -> int:
     return 0
 
 
+def _height_labels(survey, contract: dict) -> list[dict]:
+    """What each layer holds in heights written beside walls, fences and
+    hedges (`labels.report`), with the classes of the map as proposed. The
+    ground a number is judged against is the nearest ground level."""
+    from scipy.spatial import cKDTree
+
+    from .labels import report
+
+    params = Params()
+    cfg = contract["survey"]
+    spots = recover(survey.entities, survey.written_factor).spots
+    tree = cKDTree([(s.x, s.y) for s in spots]) if spots else None
+
+    def ground_near(x: float, y: float) -> float | None:
+        return spots[int(tree.query((x, y))[1])].z if tree is not None else None
+
+    return report(survey.entities, cfg.get("height_label_reach_m", params.height_label_reach_m),
+                  cfg.get("height_label_max_m", params.height_label_max_m), survey.written_factor, ground_near)
+
+
+def _print_height_labels(rows: list[dict], unresolved: int = 0) -> None:
+    print("Heights written beside walls, fences and hedges, read from the text on every layer:")
+    if unresolved:
+        print(f"  ({unresolved} layer(s) have no class yet, so a wall or fence on one of them is not counted here; "
+              "confirm-map prints this again with the classes as confirmed)")
+    if not rows:
+        print("  none found: every wall, fence and hedge will take the contract's default height, marked as assumed")
+    for r in rows:
+        beside = ", ".join(f"{n} beside a {cls.replace('_', ' ')}" for cls, n in r["beside"].items()) or "none beside a line"
+        print(f"  layer {r['layer']} ({r['class']}): {r['height_above_ground']} give a height above the ground, "
+              f"{r['level_of_top']} the level of the top; {beside}")
+        if r["not_settled"] or r["beside_nothing"]:
+            print(f"        {r['not_settled']} could not be read as either; {r['beside_nothing']} lie beside no wall, "
+                  "fence or hedge")
+        print("        wording: " + ", ".join(f"'{w}' x{n}" for w, n in r["wording"].items()))
+        if not r["used_by_the_build"]:
+            print("        NOT USED: this layer is set to ignore. Give it the class note to have these read.")
+
+
 def cmd_propose(args) -> int:
     job = Path(args.job)
     contract = load_contract(job)
@@ -159,6 +198,7 @@ def cmd_propose(args) -> int:
     for row in data["summary"]:
         if row["kind"] == "layer" and row["name"] in evidence:
             row["levels"] = evidence[row["name"]]
+    data["height_labels"] = _height_labels(survey, contract)
     # A saved profile pre-fills the proposal. Every survey is still confirmed by a person.
     target = job / "layer-map.proposed.yaml"
     data["confirmed"] = False
@@ -174,7 +214,9 @@ def cmd_propose(args) -> int:
                   f"({ev['lowest_m']:+.2f} to {ev['highest_m']:+.2f})")
         elif ev and row["class"] != "spot_level":
             print(f"        {ev['levels']} levels; none has a ground level within 3 m to compare with")
-    print("Show this mapping to the user. Then run confirm-map, with --assign LAYER=class for any change.")
+    _print_height_labels(data["height_labels"], len(data["unresolved_layers"]))
+    print("Show this mapping and the heights found to the user. Then run confirm-map, with --assign LAYER=class "
+          "for any change.")
     print("A layer marked CHOOSE A ROLE holds levels: make it spot_level (ground, shapes the terrain), "
           "top_level (top of a feature) or ignore.")
     return 0
@@ -192,6 +234,7 @@ def cmd_confirm(args) -> int:
     data = assign(data, assignments)
     data.pop("summary", None)
     data.pop("unresolved_layers", None)
+    data.pop("height_labels", None)
     data["confirmed"] = True
     LayerMap(data)  # validates class names
     (job / contract["classification"]["layer_map"]).write_text(yaml.safe_dump(data, sort_keys=False))
@@ -201,6 +244,17 @@ def cmd_confirm(args) -> int:
         (REPO_ROOT / "profiles" / f"{slug}.yaml").write_text(yaml.safe_dump(data, sort_keys=False))
         print(f"Saved profile profiles/{slug}.yaml")
     print(f"Confirmed: {job / contract['classification']['layer_map']}")
+    # with the classes as confirmed: which texts state the height of a wall, fence or hedge. This is
+    # what the build will read; the user sees it before the model is built.
+    survey = read_survey(job / contract["survey"]["file"], contract["survey"].get("drawing_units"),
+                         contract["tolerances"]["curve_chord_m"], contract["survey"].get("written_units"),
+                         strict_written=False)
+    classify(survey, LayerMap(data))
+    rows = _height_labels(survey, contract)
+    (job / "height-labels.yaml").write_text(yaml.safe_dump({"height_labels": rows}, sort_keys=False))
+    _print_height_labels(rows)
+    print(f"Written: {job / 'height-labels.yaml'}. Show this to the user before the build. The reach and the "
+          "greatest height are survey.height_label_reach_m and survey.height_label_max_m in the contract.")
     return 0
 
 

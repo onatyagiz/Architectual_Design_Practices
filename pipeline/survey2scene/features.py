@@ -29,6 +29,7 @@ from __future__ import annotations
 import csv
 import math
 import re
+from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -37,7 +38,8 @@ import shapely
 from scipy.spatial import cKDTree
 from shapely.strtree import STRtree
 
-from .intake import CURVE_TYPES, Entity, ring
+from .intake import CURVE_TYPES, TEXT_TYPES, Entity, ring
+from .labels import HEIGHT_TAGS, HOSTS, Match, match, tops
 from .levels import Spot, resample
 from .params import Params
 from .tin import Constraints, PointStore, Tin, straight_runs
@@ -46,12 +48,7 @@ LIFTED_OUTLINE = {"building", "road", "paving", "step", "bank"}   # outline goes
 THICK_STITCHED = {"wall", "retaining_wall", "kerb"}  # both faces can go into the terrain
 PLACED_LINES = {"fence", "hedge", "boundary"}
 POLYGON_CLASSES = {"building", "water"}
-HEIGHT_NOTE_HOSTS = {"fence", "hedge", "wall", "retaining_wall"}
-HEIGHT_TEXT = re.compile(r"(?i)\b(?:H|HT|HGT|HEIGHT)\s*[=:]?\s*([0-9]+(?:\.[0-9]+)?)")
-HEIGHT_SUFFIX = re.compile(r"(?i)(?<![0-9.])([0-9]+(?:\.[0-9]+)?)\s*m?\s*H(?:IGH)?\b")
 NUMBER = re.compile(r"[-+]?[0-9]+(?:\.[0-9]+)?")
-
-HEIGHT_TAGS = {"HEIGHT", "HT", "H", "HGT"}
 CROWN_TAGS = {"SPREAD", "CROWN", "CANOPY", "CROWNSPREAD", "CROWNDIAMETER"}
 STEM_TAGS = {"DBH", "STEM", "STEMDIA", "STEMDIAMETER", "TRUNK"}
 GIRTH_TAGS = {"GIRTH"}
@@ -89,6 +86,12 @@ class Feature:
     pieces: list[tuple[str, list]] = field(default_factory=list)
     stations: list[tuple[float, str]] = field(default_factory=list)   # (level, spot handle)
     outside: bool = False            # part of it lies beyond the surveyed ground
+    # heights written beside the line: the labels matched to it in plan, then, once the line is on
+    # the ground, the level of its top at each point and a record of each label used
+    marks: list[Match] = field(default_factory=list)
+    tops: list[float] | None = None
+    height_marks: list[dict] = field(default_factory=list)
+    height_run: list[str] | None = None   # the features of its run, in order, when the run has several
 
 
 @dataclass
@@ -219,12 +222,15 @@ def _trees(ents: list[Entity], schedule: dict, factor: float, params: Params, un
     return out
 
 
-def collect(entities: list[Entity], contract: dict, params: Params, factor: float,
-            schedule: dict) -> tuple[list[Feature], list[tuple[Entity, str]], list[str], list[Entity]]:
+def collect(entities: list[Entity], contract: dict, params: Params, factor: float, schedule: dict,
+            other_texts: list[Entity] = ()) -> tuple[list[Feature], list[tuple[Entity, str]], list[str], list[Entity]]:
     """Turn classified entities into features. `factor` is metres per written
-    unit. Returns features, entities that could not be used (with the reason),
-    problems for the build log, and the annotations on note layers, which are
-    not modelled by design."""
+    unit. `other_texts` are texts another stage could not use, such as a text
+    on a level layer that is not a level; one that states a height beside a
+    wall, fence or hedge is matched to it like any other. Returns features,
+    entities that could not be used (with the reason), problems for the build
+    log, and the annotations on note layers, which are not modelled by
+    design."""
     defaults = contract["defaults"]
     unused: list[tuple[Entity, str]] = []
     problems: list[str] = []
@@ -301,38 +307,28 @@ def collect(entities: list[Entity], contract: dict, params: Params, factor: floa
         else:
             unused.append((e, "not a point or a line on a draped layer"))
 
-    # note layers: never modelled; a height written beside a fence, hedge or wall is read
-    notes: list[tuple[Entity, float]] = []
-    for e in by_class.get("note", []):
-        m = (HEIGHT_SUFFIX.search(e.text) or HEIGHT_TEXT.search(e.text)) if e.text else None
-        if m:
-            notes.append((e, float(m.group(1)) * factor))
-        else:
-            annotations.append(e)
-    hosts = [f for f in feats if f.cls in HEIGHT_NOTE_HOSTS]
+    # A height written beside a fence, hedge or wall is read whatever layer it is on: a note layer,
+    # a text another layer could not use, a text on a layer with no class, a text on a level layer
+    # that is not a level. Every label
+    # within reach of a line marks a height on it, so one line can carry several. What each number
+    # is, and the top it gives, is settled once the line is on the ground (`label_heights`).
+    notes = by_class.get("note", [])
+    left_over = [e for e, _why in unused if e.dxftype in TEXT_TYPES and e.text]
+    left_over += [e for e in by_class.get("unresolved", []) if e.dxftype in TEXT_TYPES and e.text]
+    hosts = [f for f in feats if f.cls in HOSTS and len(f.plan) >= 2]
     lines = [shapely.LineString(f.plan + ([f.plan[0]] if f.closed else [])) for f in hosts]
-    candidates = []
-    for ni, (t, _value) in enumerate(notes):
-        wants_hedge = "HEDGE" in t.text.upper()
-        for hi, f in enumerate(hosts):
-            if (f.cls == "hedge") != wants_hedge:
-                continue
-            d = min(float(lines[hi].distance(shapely.Point(a))) for a in (t.anchors or [t.xy]))
-            if d <= params.height_note_max_m:
-                candidates.append((d, t.handle, f.id, ni, hi))
-    used_notes: set[int] = set()
-    used_hosts: set[int] = set()
-    for _d, _th, _fid, ni, hi in sorted(candidates):
-        if ni in used_notes or hi in used_hosts:
-            continue
-        used_notes.add(ni)
-        used_hosts.add(hi)
-        t, value = notes[ni]
-        hosts[hi].dims["height"] = _measured(value, f"handle:{t.handle}")
-        hosts[hi].handles.append(t.handle)
-    for ni, (t, _value) in enumerate(notes):
-        if ni not in used_notes:
-            unused.append((t, "height note with no fence, hedge or wall beside it"))
+    found, alone = match(notes + left_over + list(other_texts), lines, [f.cls for f in hosts],
+                         params.height_label_reach_m, factor)
+    for m in found:
+        hosts[m.host].marks.append(m)
+    labelled = {id(m.text) for m in found}
+    stating = {id(t) for t in alone}
+    unused = [(e, why) for e, why in unused if id(e) not in labelled]
+    for e in notes:
+        if id(e) in stating:
+            unused.append((e, "height note with no fence, hedge or wall beside it"))
+        elif id(e) not in labelled:
+            annotations.append(e)
 
     for f in feats:
         _fill_defaults(f, defaults)
@@ -585,6 +581,95 @@ def stitch(feats: list[Feature], base: Tin, store: PointStore, constraints: Cons
                 constraints.add_chain(chain, 3, False)
                 breaklines.append(Breakline("hard", f.handles, chain))
     return breaklines
+
+
+def runs(feats: list[Feature], snap: float) -> list[list[tuple[Feature, bool]]]:
+    """The walls, fences and hedges as they run on the ground. A surveyor
+    draws one wall as several lines end to end. Lines of one class whose ends
+    meet within `snap`, where no third line of that class ends, are one run.
+    Each run is its lines in order, each with whether it is walked backwards.
+    A line that closes on itself is a run alone."""
+    hosts = [f for f in feats if f.cls in HOSTS and f.gtype != "point" and len(f.points) >= 2]
+    out: list[list[tuple[Feature, bool]]] = []
+    for cls in sorted({f.cls for f in hosts}):
+        group = [f for f in hosts if f.cls == cls]
+        ends = [(f.points[k][0], f.points[k][1]) for f in group for k in (0, -1)]
+        node = list(range(len(ends)))
+
+        def root(i: int) -> int:
+            while node[i] != i:
+                node[i] = node[node[i]]
+                i = node[i]
+            return i
+
+        for i, j in sorted(cKDTree(ends).query_pairs(snap)):
+            node[root(j)] = root(i)
+        at: dict[int, list[int]] = defaultdict(list)       # node -> line ends there (line index * 2 + end)
+        for e in range(len(ends)):
+            at[root(e)].append(e)
+
+        def onward(e: int) -> int | None:
+            """The end of another line that meets end e, where just the two meet."""
+            here = at[root(e)]
+            return next(x for x in here if x != e) if len(here) == 2 and here[0] // 2 != here[1] // 2 else None
+
+        seen: set[int] = set()
+        for start in sorted(range(len(ends)), key=lambda e: (onward(e) is not None, e)):
+            if start // 2 in seen:
+                continue
+            run, e = [], start
+            while e is not None and e // 2 not in seen:
+                seen.add(e // 2)
+                run.append((group[e // 2], e % 2 == 1))       # entered at its last point: walked backwards
+                e = onward(e ^ 1)
+            out.append(run)
+    return out
+
+
+def label_heights(feats: list[Feature], max_height: float, snap: float,
+                  problems: list[str]) -> list[tuple[Entity, str]]:
+    """Once every line is on the ground: give each run of wall, fence or
+    hedge the top its labels state (`labels.tops`), over all the lines of the
+    run. A feature in a run with a label that could be used no longer takes a
+    height from the contract defaults. Returns the labels that could not be
+    used, with the reason."""
+    unread: list[tuple[Entity, str]] = []
+    for run in runs(feats, snap):
+        marks = [m for f, _back in run for m in f.marks]
+        if not marks:
+            continue
+        points: list[tuple[float, float, float]] = []
+        spans: list[tuple[float, float]] = []          # where each line of the run starts and ends along it
+        length = 0.0
+        for f, back in run:
+            own = f.points[::-1] if back else f.points
+            start = length
+            length += sum(math.dist(a[:2], b[:2]) for a, b in zip(own, own[1:]))
+            spans.append((start, length))
+            points += own[1:] if points else own
+        points, top, chain, record, not_used, notes = tops(points, marks, max_height, snap)
+        unread += not_used
+        problems += [f"{run[0][0].id}: {note}" for note in notes]
+        if top is None:
+            continue
+        ids = [f.id for f, _back in run]
+        for (f, back), (a, b) in zip(run, spans):
+            rows = [k for k, c in enumerate(chain) if a - snap <= c <= b + snap]
+            if back:
+                rows.reverse()
+            if len(rows) >= 2:
+                f.points, f.tops = [points[k] for k in rows], [top[k] for k in rows]
+            else:   # a line with no length in plan keeps its points, at the top the run has there
+                f.tops = [top[rows[0]] - points[rows[0]][2] + p[2] for p in f.points]
+            f.dims.pop("height", None)
+            f.height_run = ids if len(ids) > 1 else None
+            f.height_marks = []
+        for r in record:
+            s = r.pop("s")
+            f = next(f for (f, _back), (a, b) in zip(run, spans) if a - snap <= s <= b + snap)
+            f.height_marks.append(r)
+            f.handles.append(r["handle"])
+    return unread
 
 
 def finish(feats: list[Feature], final: Tin, store: PointStore, constraints: Constraints,

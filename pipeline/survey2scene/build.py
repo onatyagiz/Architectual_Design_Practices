@@ -15,8 +15,8 @@ import shapely
 
 from . import StopBuild, __version__
 from .contract import load_contract, load_schema
-from .features import Breakline, collect, finish, lift_lines, load_schedule, stitch
-from .intake import read_survey
+from .features import Breakline, collect, finish, label_heights, lift_lines, load_schedule, stitch
+from .intake import TEXT_TYPES, read_survey
 from .layermap import LayerMap, classify
 from .levels import check_interval, compare_with_contours, join_contours, recover, resample
 from .params import Params
@@ -125,7 +125,9 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
     params = replace(params, flat_gradient=tol.get("flat_gradient", params.flat_gradient),
                      line_level_snap_m=survey_cfg.get("line_level_reach_m", params.line_level_snap_m),
                      feature_level_label_max_m=survey_cfg.get("level_label_reach_m", params.feature_level_label_max_m),
-                     feature_level_label_match_m=survey_cfg.get("level_label_match_m", params.feature_level_label_match_m))
+                     feature_level_label_match_m=survey_cfg.get("level_label_match_m", params.feature_level_label_match_m),
+                     height_label_reach_m=survey_cfg.get("height_label_reach_m", params.height_label_reach_m),
+                     height_label_max_m=survey_cfg.get("height_label_max_m", params.height_label_max_m))
 
     # ---- intake ---------------------------------------------------------
     survey = read_survey(job_dir / survey_cfg["file"], survey_cfg.get("drawing_units"), tol["curve_chord_m"],
@@ -168,6 +170,8 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
         offset = (float(math.floor(np.median(site[:, 0]))), float(math.floor(np.median(site[:, 1]))), 0.0)
         for e in survey.entities:
             e.points = [(p[0] - offset[0], p[1] - offset[1], p[2]) for p in e.points]
+            # where a text may be attached moves with it
+            e.anchors = [(a[0] - offset[0], a[1] - offset[1]) for a in e.anchors]
 
     # What the drawing holds far from the site is not part of the site: a block or a line left at the
     # drawing origin, say. It is left out of everything and listed (REQ-007).
@@ -227,9 +231,12 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
     # ---- features (plan only) and the unclassified ceiling --------------
     schedule_file = survey_cfg.get("tree_schedule")
     schedule = load_schedule(job_dir / schedule_file if schedule_file else None)
-    feats, unused, problems, annotations = collect(live, contract, params, survey.written_factor, schedule)
-    unused = levels.unused + unused
-    unresolved = [e for e in survey.entities if e.cls == "unresolved"]
+    # a text on a level layer that is not a level may state the height of the wall or fence beside it
+    spare = [e for e, _why in levels.unused if e.dxftype in TEXT_TYPES and e.text]
+    feats, unused, problems, annotations = collect(live, contract, params, survey.written_factor, schedule, spare)
+    labels_used = {m.text.handle for f in feats for m in f.marks}
+    unused = [(e, why) for e, why in levels.unused if e.handle not in labels_used] + unused
+    unresolved = [e for e in survey.entities if e.cls == "unresolved" and e.handle not in labels_used]
     not_built = [(e, "no rule in the layer map matches this layer") for e in unresolved] + unused
     share = len(not_built) / max(1, total_entities)
     if far:
@@ -237,12 +244,16 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
                         f"model (layers: {', '.join(sorted(off_site))})")
     by_layer: dict[str, list[str]] = defaultdict(list)
     reasons: dict[str, Counter] = defaultdict(Counter)
-    for e, why in not_built:
-        by_layer[e.layer].append(e.handle)
-        reasons[e.layer][why] += 1
-    log["unclassified"] = [
-        {"layer": layer, "count": len(h), "reasons": dict(reasons[layer])} for layer, h in sorted(by_layer.items())
-    ]
+
+    def tally(rows: list[tuple]) -> None:
+        for e, why in rows:
+            by_layer[e.layer].append(e.handle)
+            reasons[e.layer][why] += 1
+        log["unclassified"] = [
+            {"layer": layer, "count": len(h), "reasons": dict(reasons[layer])} for layer, h in sorted(by_layer.items())
+        ]
+
+    tally(not_built)
     log["unclassified_share"] = _r(share)
     ceiling = contract["classification"]["max_unclassified_share"]
     if share > ceiling and not accept_unclassified:
@@ -296,6 +307,16 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
     feature_breaklines = stitch(feats, base, store, constraints, params, problems)
     final, final_stats = _terrain(store, constraints, params, half_interval, max_split_points)
     finish(feats, final, store, constraints, problems)
+    # the lines are on the ground: what each height label says can be settled, and the tops set
+    unread = label_heights(feats, params.height_label_max_m, tol["horizontal_m"], problems)
+    tally([(e, f"height label not used: {why}") for e, why in unread])
+    not_built += [(e, why) for e, why in unread]
+    log["unclassified_share"] = _r(len(not_built) / max(1, total_entities))
+    with_labels = [f for f in feats if f.tops is not None]
+    stage("heights", labels_used=sum(len(f.height_marks) for f in with_labels), labels_not_used=len(unread),
+          features_with_a_stated_height={cls: n for cls, n in sorted(Counter(f.cls for f in with_labels).items())},
+          features_with_an_assumed_height={cls: n for cls, n in sorted(Counter(
+              f.cls for f in feats if f.dims.get("height", {}).get("provenance") == "assumed").items())})
     cut = final.without(footprints)
     kinds, flat_left, level_tris = store.kind, 0, []
     for ti in final.flats(params.flat_gradient).tolist():
@@ -428,6 +449,8 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
         geometry = {"type": f.gtype, "points": [_pt(p) for p in f.points]}
         if f.gtype != "point":
             geometry["follows_terrain"] = f.follows
+        if f.tops is not None:
+            geometry["tops"] = f.tops
         scene["features"].append({
             "id": f.id,
             "name": f"{f.layer if f.cls == 'draped' else f.cls.replace('_', ' ').capitalize()} {f.handles[0]}",
@@ -436,6 +459,8 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
             "source": {"handles": f.handles, "layer": f.layer, "rule": f.rule, "confidence": f.confidence},
             "geometry": geometry,
             "dimensions": f.dims,
+            **({"height_marks": f.height_marks} if f.height_marks else {}),
+            **({"height_run": f.height_run} if f.height_run else {}),
         })
         log["assumed_dimensions"] += [f"{f.id}:{d}" for d, v in sorted(f.dims.items()) if v["provenance"] == "assumed"]
     log["problems"] = problems

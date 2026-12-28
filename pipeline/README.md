@@ -127,10 +127,26 @@ the ground levels near them, as evidence for whoever chooses the role.
   it was broken from, across a gap no wider than `contour_join_gap_m` and
   straight ahead. A contour with two different labels, or with none in
   reach, is left out and reported.
-- A height note is text on a `note` layer ending in `H`, such as `CBF 1.25H`
-  or `HEDGE 5mH`, or of the form `H=1.8`. It gives its height to the nearest
-  fence, hedge or wall within `height_note_max_m`; a note containing `HEDGE`
-  goes to a hedge and any other to a fence or wall. One note serves one line.
+- A height label is a text that states a height beside the line of a wall,
+  fence or hedge, on any layer that is not ignored (`labels.py`, REQ-039).
+  `Brick Wall 2mh`, `CBF 1.25H`, `HEDGE 5mH` and `H=1.8` give a height above
+  the ground. A number followed by `m` alone, such as `CBF 86.19m`, is the
+  level of the top when it stands above the ground at the line by no more
+  than `survey.height_label_max_m`, and a height when it is itself no more
+  than that. `Eaves=85.3m` names a level of something else and a bare number
+  is a level; neither is a label. A label goes to the nearest line within
+  `survey.height_label_reach_m`; one containing `HEDGE` goes to a hedge and
+  any other to a fence or wall.
+- A line can carry several labels. Each marks its height at the nearest
+  point of the line. Between two labels the top runs evenly from one to the
+  other; before the first and after the last the height above the ground
+  stays. Lines of one class that meet end to end, where no third ends, are
+  one run, and the labels of the run set the top of every line in it. The
+  scene holds the result as `geometry.tops`, `height_marks` and `height_run`;
+  such a feature has no `dimensions.height`.
+- `propose-map` reports, layer by layer, the texts that state a height, and
+  `confirm-map` reports again with the classes as confirmed and writes
+  `height-labels.yaml` in the job folder (REQ-017).
 - A tree is a block or point on a tree layer, with any circles around it; or
   a group of concentric circles. Block attributes `HEIGHT`, `SPREAD` and
   `DBH` are read, and a `NO` attribute looks the tree up in the schedule.

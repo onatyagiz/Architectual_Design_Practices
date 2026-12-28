@@ -93,8 +93,15 @@ class Params:
     line_level_max_gap_m: float = 20.0
     # A contour label this close to a contour line gives the line its level.
     contour_label_max_m: float = 1.0
-    # A height note this close to a fence, hedge or wall gives it its height.
-    height_note_max_m: float = 3.0
+    # A label that states a height, this close to the line of a fence, hedge
+    # or wall, gives it that height. The contract sets it
+    # (survey.height_label_reach_m).
+    height_label_reach_m: float = 3.0
+    # The greatest height a label may give. It also tells a level of the top
+    # from a height: a number in metres is a level when it stands above the
+    # ground at the line by no more than this. The contract sets it
+    # (survey.height_label_max_m).
+    height_label_max_m: float = 6.0
     # Spacing of the points at which the terrain is compared with a contour
     # that was not used to build it.
     contour_check_step_m: float = 2.0

@@ -7,7 +7,7 @@
 # reports/SketchUp survey to 3D automation.md. Values marked PLACEHOLDER have
 # no published anchor and must be set per project.
 
-contract_version: "0.7.0"
+contract_version: "0.8.0"
 job_id: "job-0001"
 stage: 1                        # 1: a 3D drawing for ZWCAD or AutoCAD. 2: a SketchUp model
 
@@ -27,6 +27,13 @@ survey:
                                 # level; design value, no published anchor
   level_label_match_m: 0.015    # the number on a label may differ from the level it
                                 # names by this much; design value, no published anchor
+  height_label_reach_m: 3.0     # a text that states a height, this close to the line of a
+                                # wall, fence or hedge, gives it that height, whatever layer
+                                # the text is on; design value, no published anchor
+  height_label_max_m: 6.0       # the greatest height such a label may give. A number in
+                                # metres is the level of the top when it stands above the
+                                # ground at the line by no more than this, and a height
+                                # when it is itself no more than this; design value
   contours_use: "build"         # build: contours shape the terrain (sparse spot levels)
                                 # check: built from spot levels, compared with the contours
   vertical_datum: null
