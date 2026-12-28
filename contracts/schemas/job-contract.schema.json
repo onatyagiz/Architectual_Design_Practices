@@ -129,6 +129,11 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "A level marker this close to a line marks the line's level there (REQ-028). Optional."
+        },
+        "level_label_reach_m": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "A label this close to a level is read as naming that level (REQ-015). Optional."
         }
       }
     },

@@ -485,6 +485,53 @@ visible in a plan view.
   so far rested on what it may read and write. The owner did not give a
   reason.
 
+#### 22. The evaluation is rebuilt for stage 1, and fails the first round it grades
+
+- **What prompted it:** the owner asked whether every change passed through
+  the framework's evaluation. It did not: the evaluator specification still
+  described a SketchUp model, and no check script existed. The owner asked
+  for the evaluation to be revised and every change to be graded (D-24).
+- **What was built:** the requirements were brought up to the decisions
+  taken so far (0.4.0), including the survey review and the file SketchUp
+  opens. The specification was rewritten by its own agent (0.4.1; 44
+  criteria, 34 run on a stage 1 job). A separate agent then wrote the check
+  scripts from the specification alone, without reading the pipeline, with
+  tests that seed six defects and expect each to be caught.
+- **Contract fields:** the specification could not grade four things without
+  a number from the contract, so four optional fields were added, each with
+  a default chosen by the framework (D-27): the stage of the job, what
+  counts as a flat triangle, how close a level marker must be to a line, and
+  how close a label must be to a level.
+- **First verdict:** round 5 of the test area, which the owner had judged
+  good by eye, came back `ESCALATE` with four failing blockers and five that
+  could not be measured because an earlier one failed. Two failures were
+  confirmed against the files by hand: three draped features with points
+  hundreds of kilometres from the site, carried from the survey into both
+  output files; and needle triangles in the terrain where survey points lie
+  a fraction of a millimetre apart, because the pipeline's merge distance is
+  fixed in its code and is tighter than the contract's tolerance. A third is
+  a disagreement of 4 mm between the pipeline and the specification over
+  when a label names a level. The fourth is not yet investigated.
+- **The evaluator against its own reference:** the clean synthetic survey
+  the pipeline's tests use does not pass either. That is recorded as an
+  expected failure in the evaluator's tests, not hidden, and it means the
+  evaluator is not yet calibrated (REQ-066).
+- **Where the specification gave way:** the scripts' writer listed twelve
+  places where it was ambiguous or could not be implemented as written, and
+  implemented the most literal reading of each: vertices on a curve's chord
+  (P1, P13); merged vertices making zero-area triangles (P6); no canopy
+  circle in stage 1 (P1); the form of a schedule reference (T2); merged
+  interpolated triangles shorter than the gap limit (L8); re-hashing after
+  the last check (X2); what the protected hash leaves out (D0); which entity
+  types carry which level role (D2); the duplicates formula (C2); where
+  per-object lists go in the verdict (D6); what counts as a group in the
+  SketchUp file (L9); the model hash when there is no model.
+- **Still to do:** stage 2 and validation builds are not implemented in the
+  scripts, and the round cap counted development rounds.
+- **Assistant's reading:** the first graded round shows the gap the owner
+  suspected. Five rounds had been accepted on screenshots and counts, and
+  the first independent measurement found defects none of those showed.
+
 ## Themes
 
 These are the writer's readings of the events above (written by the

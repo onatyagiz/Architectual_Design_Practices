@@ -34,6 +34,10 @@ python3 tools/lint_evaluator_spec.py
 python3 -m pytest pipeline/tests -q
 ```
 
+```bash
+python3 -m pytest evaluator/tests -q
+```
+
 `python3 tools/setup_pipeline.py` makes the pipeline runnable: it creates
 `.venv`, installs the pipeline when either is missing, and prints the path
 of the `survey2scene` program. Run it yourself before the first pipeline

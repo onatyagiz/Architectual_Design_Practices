@@ -148,6 +148,14 @@ until T-001 is done.
 | T-152 | Set the accuracy thresholds in the contract template once Q-06 is answered. | `docs/open-items.md` | Q-06 |
 | T-153 | Run the numeric checks on the scene file and the 3D drawing: fit at the levels used, error at withheld levels, the contour check, and the list of assumed dimensions. | D-04; REQ-021, REQ-023, REQ-038 | T-150 to T-152 |
 | T-160 | Bring `specs/requirements.md` into line with decisions D-02 to D-20, then regenerate `specs/evaluator-spec.md` with the `evaluator-spec-writer` agent. Round 1 changed the pipeline first, so the code now departs from REQ-011 and REQ-060 (confirmation on every survey), REQ-030 (no building solid), REQ-033 (trees draped in stage 1) and from the specification's rule for pairing a level text with its marker. | Round 1 | T-001 |
+| T-161 | The evaluator's check scripts for stage 1 (`evaluator/checks/`, `evaluator/gate.py`, `evaluator/run_checks.py`), written from the specification and tested with seeded defects. Done for stage 1 delivery builds. Not done: stage 2, validation builds (`select_holdout.py`), the reference fixtures REQ-066 asks for. | D-24 | T-160 |
+| T-162 | Leave out of the model anything the survey holds far from the site, and report it. Found by the evaluator (L9) on round 5: three draped features with points up to 477 km away went into the drawing and the SketchUp file. | D-24, D-28 | T-161 |
+| T-163 | Merge terrain points closer than `tolerances.horizontal_m`. Found by the evaluator (P6): the pipeline merges below 0.1 mm, a value fixed in the code, which leaves needle triangles where survey points are a fraction of a millimetre apart. | D-24 | T-161 |
+| T-164 | Settle how far a label's number may differ from the level it names, as one contract field read by the build and by the evaluator. Found by the evaluator (T8): the pipeline allows 15 mm, the specification 11 mm, and two cable levels fall between. | D-26 | T-161 |
+| T-165 | Line vertices up to 9 mm off the surveyed line (P1, 848 vertices on 37 features) and 20 terrain vertices the build log does not account for (P13). The scripts' writer reads both as the specification asking more of points draped on a curve's chord than the chord tolerance allows; not yet investigated. | D-24 | T-161 |
+| T-166 | The clean synthetic survey does not pass the evaluator (P1, P9, P13, T2, T7; P6 with contours in the terrain). Decide for each whether the pipeline, the synthetic survey or the specification is wrong. Until then REQ-066 is not met. | D-24 | T-161 |
+| T-167 | The twelve places the scripts' writer found the specification ambiguous or not implementable as written (listed in process-log entry 22). Each needs a ruling in the specification. | D-24 | T-161 |
+| T-168 | Rounds made while the framework is being developed count against `process.max_rounds`, so a development job escalates on that alone. Decide how a development job is told from a delivery. | D-24 | None |
 
 ## Stage 2: SketchUp
 
@@ -189,6 +197,7 @@ pass (45: the 32 earlier ones, revised for D-15, and 13 new ones in
 | T-132 | Done. Trunk positions and canopy outlines are draped. |
 | T-133 | Done. Step and bank lines are fixed in the terrain at the levels marked on them. |
 | T-140 | Done. `survey2scene export-dxf` writes `model.dxf` on layers named `3D-...`, in the survey's units and coordinates. |
+| T-160 | Done. Requirements 0.4.0 and evaluator specification 0.4.1: 44 criteria, 34 of them run on a stage 1 job. |
 | T-142 | In part. The test survey was built and exported on the development Mac. The drawing has not been opened in ZWCAD and has not been compared with the fast workflow. |
 
 Not started: T-001, T-002, T-004, T-005, T-006, T-102, T-130, T-141, T-143,

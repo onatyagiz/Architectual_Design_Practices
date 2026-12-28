@@ -420,6 +420,16 @@ def test_a_level_that_a_label_names_as_something_else_is_left_out_without_asking
     assert abs(z(22.3, 41.2) - ground(22.3, 41.2)) < 0.5      # no spike where the cable was
 
 
+def test_a_label_names_a_level_only_within_the_reach_the_contract_gives(make_job):
+    job = make_job(cable=True, contract={"survey.level_label_reach_m": 0.0001})
+    assert job.build("delivery", 1) == 0
+    review = job.log()["survey_review"]
+    # the label is now too far from the cable level to name it: nothing is decided, and it is asked about
+    assert review["decided"] == []
+    assert {job.info["cable"], job.info["unexplained"]} <= {h for q in review["questions"] for h in q["handles"]}
+    assert job.info["cable"] in set(job.scene()["terrain"]["inputs"]["spot_levels"])
+
+
 def test_a_clean_survey_raises_no_questions(built):
     _job, _scene, log = built
     assert log["survey_review"] == {"decided": [], "questions": []}
