@@ -1,6 +1,6 @@
 ---
-spec_version: 0.5.0
-requirements_version: 0.5.0
+spec_version: 0.6.0
+requirements_version: 0.6.0
 status: draft
 ---
 
@@ -17,9 +17,11 @@ The project is delivered in two stages. A stage 1 job delivers a 3D drawing,
 criterion names the stages it is run on, and a criterion of the other stage
 takes no part in a verdict.
 
-Status `draft` means: no check script exists yet, no fixture has been run and
-the thresholds have not been calibrated. The stage 1 scripts are written from
-this file. The criteria that run on stage 2 alone are carried over from 0.2.0
+Status `draft` means: no fixture has been run and the thresholds have not
+been calibrated. The stage 1 scripts under `evaluator/checks/` are written
+from this file and revised after it: a criterion that is new or changed in
+this version is graded as written here only once its script has been
+revised. The criteria that run on stage 2 alone are carried over from 0.2.0
 and cannot be run until the SketchUp side exists (T-201 to T-203 in
 `docs/tasks.md`).
 
@@ -39,6 +41,9 @@ the job contract; and the confirmed layer map named by
 
 A stage 1 round also holds `round-<n>/build/model.dae`, the file SketchUp
 imports. It is graded by reading it and comparing it with the drawing (L9).
+
+The job folder also holds `height-labels.yaml`, the report REQ-017 asks for.
+It is not part of the model. X5 grades it by reading it.
 
 The scene file and the build log are the builder's claims. They are used to
 join model entities to source entities and to read declarations. No criterion
@@ -70,6 +75,7 @@ clause in the second column. A `pass` says nothing about that clause.
 | REQ-014 | Ignored entities listed by the builder | The scene file has no list for them; C3 counts them itself | Nobody yet |
 | REQ-015 | Reviewed before the terrain is built; that a level left out stands off the ground around it | The order is not observable, and the contract carries no distance for "stands off"; T8 reports each level's distance from the terrain | Pipeline tests |
 | REQ-016 | Which levels the review should have raised as questions; that a question did not stop the build | The contract carries no rule for a level the review cannot explain; a stopped build delivers no model | Pipeline tests |
+| REQ-017 | The report made before the layer map is confirmed; that either report was shown to the user; how many texts give a height above the ground, how many the level of a top and how many cannot be settled; the forms of wording | The proposal is not an input, and what the user saw is not recorded. The report judges a number against the nearest ground level and the build against the foot of the line, so X5 does not compare that split | Orchestrator; pipeline tests |
 | REQ-024 | Decimation was needed; comparison with the undecimated mesh | The undecimated mesh is not saved; P2 compares the decimated mesh with the source levels | Pipeline tests |
 | REQ-025 | Contours re-joined at labels; a level carried from a labelled piece to an unlabelled one | Pipeline behaviour; the evaluator gives an unlabelled piece no level | Pipeline tests |
 | REQ-026 | The builder's own report of the largest difference and its position | The build log has no schema and gives no position; P9 reports its own | Nobody yet |
@@ -78,7 +84,7 @@ clause in the second column. A `pass` says nothing about that clause.
 | REQ-033 | Stage 2: scaling from stem diameter | Not measurable on a 2D face-camera tree | Nobody yet |
 | REQ-035 | Stage 1: that a water body is a surface | The drawing holds its outline as a closed line; P8 measures its level | Nobody yet |
 | REQ-038 | Stage 1: an assumed thickness or width flagged in the drawing | A drawing entity carries no attribute; T2 reads the layer name, which speaks of heights only | Nobody yet |
-| REQ-039 | Coping heights written as labels on a shared label layer; the top beyond the first and last height | No rule recognises such labels yet (T-135, Q-03) | Nobody yet |
+| REQ-039 | (a) That a label went to the nearest line, and marks the nearest point of it, more closely than the written length of its text (D10); whether a number in metres beside a word of another measure states a height. (b) Where a closed run starts; the top between two levels of the top whose straight run would meet the ground. (d) The reason given for one label | REQ-039 does not say from which point of a text a distance is taken, and is does not settle the other points listed under (a) and (b), so T7 and T9 accept either reading. The build log gives reasons by layer, not by label | Pipeline tests |
 | REQ-042 | Stage 2: how interpolated ground is marked in the SketchUp model | No rule exists; L8 runs on stage 1 | Stage 2 design |
 | REQ-057 | Where contours shape the terrain: that each point outside the listed kinds repairs a flat triangle | P13 bounds their number by the build log's count, a claim | Pipeline tests |
 | REQ-058 | That SketchUp opens the file, and how it shows the lines, the point crosses and the group names; that nothing in the round depends on SketchUp | The evaluator does not start SketchUp (D-28); L9 reads the file | The owner, on import; orchestrator |
@@ -93,8 +99,8 @@ clause in the second column. A `pass` says nothing about that clause.
 
 The evaluator is given the job folder as a path. It may lie outside the
 repository. `<job>` stands for it, and paths below are relative to it unless
-they start at the repository root. This is the list in REQ-063 plus the
-evaluator's own rules and scripts.
+they start at the repository root. This is the list in REQ-063 plus
+`model.dae`, `height-labels.yaml` and the evaluator's own rules and scripts.
 
 | File | Used for |
 |---|---|
@@ -104,6 +110,7 @@ evaluator's own rules and scripts.
 | `holdout.json` | Levels withheld from a validation build; written by `evaluator/select_holdout.py` |
 | `round-<n>/build/scene.json` | Joins and declarations (claims) |
 | `round-<n>/build/build-log.json` | The facts listed in D4, as claims |
+| `height-labels.yaml` | The report of the texts that state a height (REQ-017), written when the layer map was confirmed; read by X5 only |
 | `round-<n>/build/model.dxf` (stage 1) or `model.skp` (stage 2) | The artefact under test; read once, to copy it |
 | `round-<n>/build/model.dae` (stage 1) | The file for SketchUp; read in place by L9 and never opened in SketchUp |
 | `round-<k>/eval/` for k < n | The evaluator's own earlier verdicts and evidence |
@@ -183,21 +190,21 @@ repository's `.venv`:
 ```
 
 A script exits 0 when it wrote its evidence file, whatever the results, and 1
-otherwise. Shared code (D1, D5, D6, D7, D9, and the reading of the three
-preparatory files) lives in `evaluator/checks/common.py`.
+otherwise. Shared code (D1, D5, D6, D7, D9, D10, and the reading of the
+three preparatory files) lives in `evaluator/checks/common.py`.
 
 | Script | Stage | Reads | Writes | Decides |
 |---|---|---|---|---|
-| `prepare_inputs.py` | 1, 2 | contract, schemas, `build/`, the three protected folders | the model copy, `evidence/inputs.json` | nothing |
+| `prepare_inputs.py` | 1, 2 | contract, schemas, `build/`, whether `height-labels.yaml` exists, the three protected folders | the model copy, `evidence/inputs.json` | nothing |
 | `survey_index.py` | 1, 2 | contract, layer map, survey | `evidence/survey_index.json` | nothing |
 | `read_model.py` | 1 | model copy, `scene.json`, `inputs.json` | `evidence/model.json` | nothing |
-| `check_process.py` | 1, 2 | `inputs.json` of this round, of the baseline round and of round n − 1; verdict of round n − 1; scene; `holdout.json`; survey index | `evidence/process.json` | X1, X2, X3, X4 |
+| `check_process.py` | 1, 2 | `inputs.json` of this round, of the baseline round and of round n − 1; verdict of round n − 1; contract; scene; `holdout.json`; `height-labels.yaml`; survey index | `evidence/process.json` | X1, X2, X3, X4, X5 |
 | `check_intake.py` | 1, 2 | contract, scene, build log, the three preparatory files | `evidence/intake.json` | G1, G2, G3, G4, G5, G6 |
 | `check_completeness.py` | 1, 2 | contract, scene, survey index, model, `intake.json` | `evidence/completeness.json` | C1, C2, C3 |
 | `check_drawing.py` | 1 | contract, scene, survey index, model | `evidence/drawing.json` | L7, T6, M1 |
 | `check_review.py` | 1 | contract, scene, build log, survey index, model | `evidence/review.json` | T8 |
 | `check_terrain.py` | 1, 2 | contract, layer map, scene, build log, `holdout.json`, survey index, model, `intake.json`, `process.json`, `review.json` | `evidence/terrain.json` | P2, P3, P4, P6, P9, P10, P13, L8, T5 |
-| `check_features.py` | 1, 2 | contract, scene, build log, survey index, model, `completeness.json`, `terrain.json` | `evidence/features.json` | P1, P5, P7, P8, P11, P12, T2, T7 |
+| `check_features.py` | 1, 2 | contract, scene, build log, survey index, model, `completeness.json`, `terrain.json` | `evidence/features.json` | P1, P5, P7, P8, P11, P12, T2, T7, T9 |
 | `check_dae.py` | 1 | contract, scene, `build/model.dae`, model | `evidence/dae.json` | L9 |
 | `audit_model.rb`, `capture_views.rb` | 2 | model copy | `evidence/model_audit.json`, `evidence/mesh/model.obj`, `evidence/images/` | nothing |
 | `check_solids.py` | 2 | audit, mesh | `evidence/solids.json` | L1, L2, L3, L4 |
@@ -251,7 +258,7 @@ findings. A step whose input is missing writes `unknown` results.
 
 `evidence/inputs.json` holds: `job_id`, `stage`, `round`, `build_kind`,
 `baseline_round`; `files_present` (scene, build log, model, layer map, survey,
-holdout); `model_file`, `model_sha256_build`, `model_sha256_copy` and, written
+holdout, height-label report); `model_file`, `model_sha256_build`, `model_sha256_copy` and, written
 by the gate, the two hashes taken after the last check; `survey_sha256`;
 `contract_sha256` and `contract_sections_sha256` (one SHA-256 per top-level
 key, over its value written as JSON with sorted keys and no white space);
@@ -331,6 +338,9 @@ definitions are not indexed) `entities` records:
 
 `building_outlines` lists the closed trace of every usable `building` entity.
 
+`height_texts` lists every TEXT and MTEXT that states a height, whatever its
+derived class, with its reading and its position as D10 defines them.
+
 Levels. `levels` lists each level as `{handle, text_handle, role, kind,
 layer, x, y, z, encoding}`. `role` follows the derived class: `ground` for
 `spot_level` and `breakline`; `contour` for `contour_major` and
@@ -372,8 +382,9 @@ of role `contour` when `survey.contours_use` is absent or `build`.
 
 | `survey_index.json` field | Read by |
 |---|---|
-| `entities` (class, usable, trace, corners) | C1, C2, C3, P1, P8, P11, P12, P13, T2, T6 |
-| `levels`, ground levels | G1, G2, G4, G5, P2, P3, P4, P9, P10, P11, P12, P13, L7, T5, T7, X3 |
+| `entities` (class, usable, trace, corners) | C1, C2, C3, P1, P8, P11, P12, P13, T2, T6, T7, T9, X5 |
+| `height_texts` | T7, T9, X5 |
+| `levels`, ground levels | G1, G2, G4, G5, P2, P3, P4, P9, P10, P11, P12, P13, L7, T5, X3 |
 | `building_outlines` | P2, P10, P12 |
 | `encodings`, the unpaired and unlabelled lists | G1, G4 |
 
@@ -433,6 +444,11 @@ the two points are consecutive vertices (the closing segment of a closed
 POLYLINE counts). A `point` feature is realised by a POINT in E(f) that
 matches its scene point.
 
+Faces over a segment. For a feature of an upright class, a face over a scene
+segment is a 3DFACE of E(f) with four corners, two of them within
+`tolerances.horizontal_m` in plan of each scene point of the segment. Of
+each two, the lower corner is the foot and the higher corner the top.
+
 Stage 2. `evaluator/checks/audit_model.rb` writes `evidence/model_audit.json`
 (SketchUp version, length unit, CRS record, `Model#modified?`; loose root
 geometry; tags, materials and definitions with use counts; the terrain
@@ -473,6 +489,8 @@ An absent key counts as false or zero.
 | `survey_review.decided`: array of `{decision, basis, handles}` | T8 |
 | `survey_review.questions`: array of `{question, default, handles}` | T8 |
 | in the entry of `stages` whose `stage` is `levels`: `not_ground`, `questions` | T8, reported only |
+| `unclassified`: array of `{layer, count, reasons}`, where `reasons` maps each reason to a count | T9 |
+| in the entry of `stages` whose `stage` is `heights`: `labels_used`, `labels_not_used`, `features_with_a_stated_height`, `features_with_an_assumed_height` | T9, reported only |
 
 | Class | Dimension and its contract default |
 |---|---|
@@ -481,6 +499,12 @@ An absent key counts as false or zero.
 | `hedge` | `height`: `defaults.hedge_height_m`; `width`: `defaults.hedge_width_m` |
 | `kerb` | `width`: `defaults.kerb_width_m` |
 | `tree` | `height`: `defaults.tree_height_m`; `crown_diameter`: `defaults.tree_crown_diameter_m` |
+
+The top of an upright feature comes from one of two places. A feature with
+scene `geometry.tops` takes it from height labels (REQ-039, D10): the list
+holds the level of the top at each of `geometry.points`, in the scene frame
+and in the same order, and the feature has no `height` entry. A feature
+without it takes the top from its `height` entry, above the foot.
 
 Stage 2 joins a model feature to its scene feature and source entities
 through its `survey_source` dictionary. Its keys are a proposal of this
@@ -618,6 +642,101 @@ An entity is off site when it is far, or is undecided and listed in scene
 `off_site`. A level is off site when the entity that carries its handle is.
 When G2 does not pass, the local origin cannot be relied on: no entity is
 off site, and G6 is `unknown`.
+
+### D10. Height labels and runs
+
+H is the contract's `survey.height_label_reach_m` and X its
+`survey.height_label_max_m`. Both are optional. Where the contract lacks
+one, a criterion whose Method uses it is `unknown` with cause `undecidable`,
+unless the criterion is not applicable.
+
+Reading. For every TEXT and MTEXT of model space, c is its content, an MTEXT
+as plain text, without white space at either end. The patterns are searched
+in c without regard to case, and NUM stands for `[0-9]+(?:\.[0-9]+)?`. The
+first rule that fits gives the `reading`:
+
+1. c matches `^\s*([A-Za-z][A-Za-z ./-]*?)\s*=\s*[-+]?[0-9]` and the name,
+   upper-cased, is not `H`, `HT`, `HGT` or `HEIGHT`: `none`. The text names
+   the level of something else.
+2. c holds `(?<![0-9.])(NUM)\s*m?\s*h(?:igh)?\b`, or failing that
+   `\b(?:h|ht|hgt|height)\s*[=:]?\s*(NUM)`: `height`, a height above the
+   ground. The number is that of the first match.
+3. c holds `(?<![0-9.])(NUM)\s*m(?![a-z])`: `unclear` when c also holds
+   `ø`, `/` or one of the whole words dia, diameter, wide, width, deep,
+   depth, girth, spread, span, long, length; otherwise `metres`, a height or
+   the level of a top. REQ-039 does not say whether a number in metres
+   beside a word of another measure states a height, so no criterion fails
+   an `unclear` text for being used or for being left out.
+4. Anything else, a bare number included: `none`.
+
+A height text is a text whose reading is not `none`. Its value v is the
+number multiplied by the written-unit factor (D1). It says hedge when c
+holds `hedge`, in any case. The texts of the build are the height texts
+whose derived class is not `ignore` and that are not off site (D9).
+
+Position. N is the text's insertion point, together with the alignment point
+of a TEXT that has one and is not left-aligned on its baseline. W is its
+written length: for a TEXT the number of characters of c multiplied by the
+text height and the width factor, in metres; for an MTEXT zero. B is N
+together with the segment of length W that starts at the insertion point
+and runs in the direction of the text's rotation. `height_texts` in the
+survey index holds `{handle, layer, derived_class, content, reading, number,
+value, hedge, insert, align, rotation, written_length}` for each height
+text.
+
+Lines. The eligible lines of a height text are the usable entities (D2)
+that are not off site and whose derived class is `hedge` when the text says
+hedge, and `wall`, `retaining_wall` or `fence` when it does not. d(e) is the
+smallest plan distance from B to the trace of e, and d* is the smallest d(e)
+over the eligible lines. The text is beside a line when a point of N lies
+within H of the trace of an eligible line. It is apart when it has no
+eligible line or d* is above H + W. Between the two the evaluator does not
+decide. W is slack: REQ-039 does not say from which point of a text its
+distance is taken, and the pipeline estimates the length of a text in its
+own way.
+
+Foot level. zB(f, p) is the Z of the foot of feature f at plan position p:
+the Z of the base vertex (D5) of E(f) within `tolerances.horizontal_m` of p
+in plan; where there is none, the Z interpolated along the base segment
+within that distance of p; otherwise it has no value.
+
+Settling. settle(reading, v, g) says what the number is when the foot of
+the line is at level g. For `height`: `height` when 0 < v ≤ X, otherwise
+nothing. For `metres` and `unclear`, with a true when 0 < v ≤ X and l true
+when g has a value and 0 < v − g ≤ X: `top_level` when l and not a; `height`
+when a and not l; otherwise nothing, because the number is neither or could
+be both.
+
+Marks. A mark is an entry of scene `height_marks` on a feature f, with its
+`point` P moved to the survey frame. It is valid when all of these hold:
+
+1. f has an upright class. `handle` names a text of the build, is in f's
+   `source.handles` and is named by no other mark. `layer` is that text's
+   layer.
+2. f's class is `hedge` when the text says hedge, and another upright class
+   when it does not.
+3. `value` is within `tolerances.dimension_m` of v.
+4. settle(reading, v, zB(f, P)) is the mark's `kind`.
+5. The text is not apart, and the plan distance from P to B is at most
+   d* + W + `tolerances.horizontal_m`. This keeps P to the nearest eligible
+   line and to its nearest point, within the slack.
+
+Runs. The lines of a class are the usable entities of one upright class
+that are not off site. The ends of a line are its first and last trace
+point; a line with a closed trace has both at its first trace point. Ends
+lie in one group when they are within `tolerances.horizontal_m` of each
+other in plan, directly or through other ends of the group. Two lines are
+joined at a group that holds exactly two ends, one of each line. A run is a
+set of lines connected by joins, walked from line to line through the
+joins; a line with no join is a run alone. A run is closed when it is one
+line with a closed trace or when the walk returns to its first line. The
+features of a run are the scene features of its class that claim its lines,
+and its marks are the marks on them. The chainage s of a plan position on a
+line of the run is the plan length of the traces walked before that line,
+plus the chainage (D7) of the foot of the position on the line's trace,
+counted from the end where the walk enters the line. An open run is walked
+from either free end and a closed run from any end; no result depends on
+which.
 
 ## Criteria
 
@@ -891,7 +1010,9 @@ through a shared definition are listed here once: `stage` (D0);
   whose handles is in the survey index, and matched top-level points whose
   handle is not a level of role `top`. `wrong_source`: scene features with a
   non-empty E(f) that claim a handle whose derived class is not the
-  feature's class, `note` or `unresolved`. `double_claims`: for each handle
+  feature's class, `note` or `unresolved`; a handle that one of the feature's
+  own `height_marks` names is left out here, because a height label may be
+  on any layer and T9 judges it. `double_claims`: for each handle
   claimed by more than one feature, the claims beyond the first.
   `duplicates`: for each group of entities with the same type, layer and
   matching vertices, the number in the group beyond the number of features
@@ -936,7 +1057,10 @@ through a shared definition are listed here once: `stage` (D0);
   entities that are not off site and are in `unclassified` or in
   `unaccounted`, and N is the number of model-space entities that are not
   off site (`off_site_entities` reports how many are). `share` is U ÷ N. Reported: the entities of derived
-  class `ignore`, by layer.
+  class `ignore`, by layer. The text of a height label (D10) is accounted
+  for like any other entity: in the `source.handles` of the feature whose
+  `height_marks` names it, or in `unclassified` when it is not used, where
+  it counts in U. T9 judges which of the two is right.
 - **Threshold:** `unaccounted` = 0; `listed_twice` = 0; `miscounted` = 0;
   `wrongly_unclassified` = 0; `wrongly_set_aside` = 0; `share` ≤
   `classification.max_unclassified_share`.
@@ -1833,7 +1957,7 @@ through a shared definition are listed here once: `stage` (D0);
 
 ### T2 — Dimensions and their provenance
 
-- **Requirements:** REQ-031, REQ-032, REQ-033, REQ-038
+- **Requirements:** REQ-031, REQ-032, REQ-033, REQ-038, REQ-039
 - **Stage:** 1, 2
 - **Category:** thematic accuracy
 - **Severity:** major
@@ -1841,8 +1965,11 @@ through a shared definition are listed here once: `stage` (D0);
 - **Method:** t = `tolerances.dimension_m`; fw and fd are the written-unit
   and drawing-unit factors (D1). For each scene feature and each entry of
   its `dimensions`, other than `pad_level` (P12) and `water_level` (P8): (a)
-  Required entries exist: `wall`, `retaining_wall` and `fence` `height` and
-  `thickness`; `hedge` `height` and `width`; `kerb` `width`. (b) An
+  Required entries exist: `wall`, `retaining_wall` and `fence` `thickness`;
+  `hedge` `width`; `kerb` `width`; and for an upright feature `height`
+  exactly when it has no `geometry.tops` (D4). A `height` entry beside
+  `geometry.tops` fails, and so does a `geometry.tops` list that does not
+  hold one level for each of `geometry.points`. (b) An
   `assumed` entry has `source` `contract:defaults.<field>` naming its
   default in D4, and its value equals that default within t. An assumed
   entry with no default in D4 fails. (c) A `measured` entry has a `source`
@@ -1853,19 +1980,24 @@ through a shared definition are listed here once: `stage` (D0);
   names a cell of the tree schedule holding the value within t. Otherwise
   the entry fails as "measured without a verifiable source".
   `stem_diameter` is not tested under (c). An entry of provenance `derived`
-  fails. (d) The geometry realises the height of an upright feature: for
-  each scene segment, E(f) holds a 3DFACE with both scene points among its
-  corners and two more corners that lie within `tolerances.horizontal_m` of
-  them in plan and above them by the height within t. (e) The set of
-  assumed entries equals the set in the build log's `assumed_dimensions`.
+  fails. (d) The geometry realises the top of an upright feature: for each
+  scene segment there is a face over it (D3) whose feet match (D3) the two
+  scene points and whose tops are, for a feature without `geometry.tops`,
+  above their feet by the height within t, and for a feature with
+  `geometry.tops`, a match of the same two points at their `tops` levels.
+  Scene points and levels are moved to the survey frame first. (e) The set
+  of assumed entries equals the set in the build log's `assumed_dimensions`.
   (f) Stage 1: the face of (d) is on a layer whose `assumed` flag (D3) is
-  true when the height is `assumed` and false when it is `measured`.
-  `entries_failing` counts the entries that fail (a) to (f). The verdict's
-  `assumed_dimensions` lists every assumed entry as
+  true when the height is `assumed`, and false when it is `measured` or the
+  feature has `geometry.tops`.
+  `entries_failing` counts the entries that fail (a) to (f); what fails for
+  a feature with `geometry.tops` is counted as its entry `top`. The
+  verdict's `assumed_dimensions` lists every assumed entry as
   `<feature_id>:<dimension>=<value>` whatever the status. Stage 2: `tree`
   needs `height` and `crown_diameter`; (d) measures the Z extent of the
-  feature in every plan cluster, and of a tree its Z extent and largest plan
-  width.
+  feature in every plan cluster, for a feature with `geometry.tops` the
+  highest vertex of the plan cluster at each scene point against that
+  point's level, and of a tree its Z extent and largest plan width.
 - **Threshold:** `entries_failing` = 0, at `tolerances.dimension_m`.
 - **Basis:** Design proposal, no published anchor. The defaults are contract
   placeholders.
@@ -1879,11 +2011,14 @@ through a shared definition are listed here once: `stage` (D0);
 - **Feedback must state:** each failing entry by feature ID, class and
   dimension; its value, provenance and source; which of (a) to (f) failed;
   the contract default for (b); what was found at the source for (c); the
-  height found for (d); the layer for (f); and the number of assumed entries
-  by class and dimension. Likely causes: default applied but marked
-  measured, note read from the wrong text or in the wrong unit, height taken
-  from the wrong ground level, assumed height written to the layer for
-  measured heights.
+  height found for (d), or for a feature with `geometry.tops` the first
+  segment that fails with the tops stated and the tops found; the layer for
+  (f); and the number of assumed entries by class and dimension. Likely
+  causes: default applied but marked measured, note read from the wrong
+  text or in the wrong unit, height taken from the wrong ground level,
+  assumed height written to the layer for measured heights, a top from
+  labels written to the layer for assumed heights, a default height left
+  beside `geometry.tops`.
 
 ### T3 — Source attributes on every feature
 
@@ -2001,44 +2136,86 @@ through a shared definition are listed here once: `stage` (D0);
   two classes written to one layer, a draped class extruded, a layer named
   outside the `3D-<CLASS>` rule.
 
-### T7 — Wall tops run between surveyed coping heights
+### T7 — Tops of walls, fences and hedges run between the heights their labels state
 
-- **Requirements:** REQ-039
+- **Requirements:** REQ-039, REQ-032
 - **Stage:** 1, 2
 - **Category:** thematic accuracy
 - **Severity:** major
 - **Decided by:** code
-- **Method:** The coping heights are the levels of role `top` (D2) that mark
-  (D7) a found `wall` or `retaining_wall` entity. For each such wall, with
-  its marks in order and the faces of E(f): (1) `tops_missed`: marks where
-  the top edge of the face over the mark's foot, interpolated along the
-  edge, differs from the coping level by more than `tolerances.dimension_m`.
-  (2) `tops_not_between`: top corners of faces lying between two consecutive
-  marks whose Z differs by more than `tolerances.dimension_m` from the
-  level interpolated between the two coping levels by chainage. Beyond the
-  first and last mark, and on a wall with no mark, nothing is measured
-  (Q-03). Text on a `note` layer is not read as a coping height (T-135).
-  Whatever the status, `measured` carries the number of levels of role
-  `top`, the number that mark a wall, and the walls by height provenance.
-  When the criterion is not applicable its `feedback` is: "The layer map
-  identifies no coping height on a wall. Wall tops were not compared with
-  the survey; T2 lists the walls whose height is assumed."
-- **Threshold:** `tops_missed` = 0 and `tops_not_between` = 0, at
-  `tolerances.dimension_m`.
-- **Basis:** Design proposal, no published anchor. Owner decision D-21.
-  REQ-039 is not built yet.
-- **Contract fields:** `survey.line_level_reach_m`,
-  `tolerances.dimension_m`
+- **Method:** d = `tolerances.dimension_m`. A run (D10) is labelled when it
+  has a valid mark. A run with a mark that is not valid is not measured; T9
+  counts the mark. In a labelled run, mark i has the chainage s_i of its
+  point, its value v_i, the foot level g_i = zB at its point, and the height
+  h_i, which is v_i for kind `height` and v_i − g_i for kind `top_level`;
+  the marks are taken in order of s. The expected top at chainage s over a
+  foot at level z is: before the first mark, z + h of the first; after the
+  last mark, z + h of the last; between two marks i and j, at the share
+  r = (s − s_i) ÷ (s_j − s_i) of the way, v_i + r × (v_j − v_i) when both
+  are `top_level` (a straight run of level) and z + h_i + r × (h_j − h_i)
+  otherwise (a height that changes evenly). Two stretches have a wider
+  rule, because REQ-039 does not settle them. On a closed run the marks
+  divide the run into as many stretches as there are marks, and one of them
+  holds the place where the run starts: in that one a top is as expected
+  when it is z + h of the mark at either end of the stretch, and the
+  stretch taken is the one that leaves the fewest segments off. Between two
+  `top_level` marks whose straight run is no more than
+  `tolerances.level_match_m` above the foot of a face over the stretch, the
+  stretch is measured by the straight run and by the even height, and the
+  rule that leaves fewer segments off counts; `level_runs_at_ground`
+  reports these stretches. Six counts. (1) `marks_without_point`: valid
+  marks for which no face over a segment (D3) of a feature of the run has a
+  foot within `tolerances.horizontal_m` in plan of the mark's point. (2)
+  `tops_missed`: valid marks that have such a foot and none whose top is
+  within d of the stated top, which is v_i for `top_level` and the foot's Z
+  plus v_i for `height`. (3) `tops_not_between`: scene segments of the
+  features of a labelled run, whether or not the feature has
+  `geometry.tops`, that have a face over them and none whose two tops are
+  both within d of the expected top over its own feet; this covers the
+  stretches before, between and after the marks. A segment with no face
+  over it is not measured; L7 counts it. (4) `features_not_from_labels`:
+  features of a labelled run with no `geometry.tops`. (5)
+  `tops_without_label`: features with `geometry.tops` whose run has no
+  mark. (6) `run_differs`: features with `geometry.tops` whose `height_run`
+  is not their run. It is absent when the run has one feature; otherwise it
+  holds the ids of exactly the features of the run, each next to a feature
+  whose line is joined to its own. Whatever the status, `measured` carries
+  the number of runs, of labelled runs and of valid marks, and the features
+  of each upright class with `geometry.tops` and with an assumed height.
+  When the criterion is not applicable its `feedback` is: "No height label
+  was used in this model. The tops of walls, fences and hedges were not
+  compared with the survey; T2 lists the features whose height is assumed
+  and T9 the texts that state a height." Stage 2: the foot and the top over
+  a scene point are the lowest and the highest vertex of the model feature
+  in the plan cluster there.
+- **Threshold:** `marks_without_point`, `tops_missed`, `tops_not_between`,
+  `features_not_from_labels`, `tops_without_label` and `run_differs` = 0,
+  at `tolerances.dimension_m`, `tolerances.horizontal_m` and
+  `tolerances.level_match_m`.
+- **Basis:** Design proposal, no published anchor. Owner decisions D-21,
+  D-31, D-33 and D-34.
+- **Contract fields:** `tolerances.dimension_m`, `tolerances.horizontal_m`,
+  `tolerances.level_match_m`, `survey.height_label_reach_m`,
+  `survey.height_label_max_m`
 - **Script:** `evaluator/checks/check_features.py`
 - **Evidence:** `evidence/features.json`
-- **Not applicable when:** no level of role `top` marks a found wall. This
-  includes a layer map that gives no layer the class `top_level`.
-- **Unknown when:** common unknowns only (D6).
-- **Feedback must state:** R and whether it comes from `survey.line_level_reach_m` or from the
-  fallback of D7;
-  each failing wall by feature ID and handle; each coping level by handle,
-  with its level, the wall top there and the survey coordinates. Likely
-  cause: wall built at one height above the ground.
+- **Not applicable when:** no scene feature has `height_marks` or
+  `geometry.tops`.
+- **Unknown when:** a run is not measured because one of its marks is not
+  valid, and no measured run fails (`builder-input`); the contract has no
+  `survey.height_label_reach_m` or no `survey.height_label_max_m`, so that
+  no mark can be found valid (`undecidable`).
+- **Feedback must state:** the six counts; each failing run by its feature
+  IDs and class; each of its marks by text handle, content, kind and value,
+  with the foot level, the stated top, the top found and the survey
+  coordinates; for (3) the first and the worst segment of each run, with
+  chainage, the expected and the found top, and the rule that applied
+  (before, between or after the marks; straight run or even height); for
+  (6) the run as the scene gives it and as D10 finds it; the stretches
+  measured under a wider rule. Likely causes: run built at one height above
+  the ground, height run evenly where two levels of the top are stated, one
+  line of a run left at the default height, the line given no point at the
+  label, a level of the top read as a height.
 
 ### T8 — Levels the survey review left out are named by the drawing
 
@@ -2091,6 +2268,76 @@ through a shared definition are listed here once: `stage` (D0);
   for standing off its neighbours with no label beside it, label matched to
   another level, level listed as left out and still triangulated, question
   written without its default.
+
+### T9 — Every text that states a height is used or listed, and each mark is what its text states
+
+- **Requirements:** REQ-039
+- **Stage:** 1, 2
+- **Category:** thematic accuracy
+- **Severity:** major
+- **Decided by:** code
+- **Method:** The height texts, the texts of the build, valid marks,
+  "beside", "apart" and settle are those of D10. Five counts.
+  `marks_invalid`: marks that are not valid. `not_listed`: texts of the
+  build with reading `height` or `metres` that no mark names and that are
+  in no `handles` list of scene `unclassified`; a text with reading
+  `unclear` that no mark names may be in `unclassified` or in
+  `not_modelled`. `no_reason`: source layers that hold a text of the build
+  listed in `unclassified`, for which the build log's `unclassified` (D4)
+  has no entry or an entry whose `reasons` counts do not sum to the `count`
+  of the scene's entry for the layer. `counted_as_built`: handles of TEXT
+  and MTEXT entities in a feature's `source.handles` that no mark on that
+  feature names. `usable_not_used`: texts of the build with reading
+  `height` or `metres` that no mark names, that are beside a line, that are
+  usable for certain and that are not excused. A text is usable for certain
+  when its reading is `height` and 0 < v ≤ X, or when its reading is
+  `metres` and settle gives one and the same kind at every level between
+  the lowest and the highest foot level around it. The foot levels around a
+  text are the values of zB, for the features that claim its eligible
+  lines, along the parts of those lines' traces that lie within H + W of B
+  in plan; where zB has no value on such a part, the text is not usable for
+  certain. A text is excused when a valid mark of another text,
+  on a feature that claims one of its eligible lines, has its point within
+  d* + W + `tolerances.horizontal_m` of B in plan: two labels mark one
+  place, and one of them is used. Report, without deciding: by source layer
+  and derived class, the height texts by reading, those used by kind, those
+  listed, those on layers of derived class `ignore` and those off site; the
+  texts that are neither beside a line nor apart; each `unclear` text and
+  the list that holds it; the features of each upright class with
+  `geometry.tops` and with an assumed height; and the build log's
+  `labels_used`, `labels_not_used`, `features_with_a_stated_height` and
+  `features_with_an_assumed_height` (D4) beside these counts.
+- **Threshold:** `marks_invalid`, `not_listed`, `no_reason`,
+  `counted_as_built` and `usable_not_used` = 0, with
+  `survey.height_label_reach_m` as the reach of a label,
+  `survey.height_label_max_m` as the greatest height,
+  `tolerances.dimension_m` for a value and `tolerances.horizontal_m` for a
+  position.
+- **Basis:** Design proposal, no published anchor. Owner decisions D-25,
+  D-30, D-32 and D-33. The reach and the greatest height are contract
+  design values.
+- **Contract fields:** `survey.height_label_reach_m`,
+  `survey.height_label_max_m`, `survey.written_units`,
+  `tolerances.dimension_m`, `tolerances.horizontal_m`
+- **Script:** `evaluator/checks/check_features.py`
+- **Evidence:** `evidence/features.json`
+- **Not applicable when:** the survey holds no text of the build and the
+  scene holds no `height_marks`.
+- **Unknown when:** the contract has no `survey.height_label_reach_m` or no
+  `survey.height_label_max_m` (`undecidable`).
+- **Feedback must state:** the five counts; each invalid mark by feature ID
+  and text handle, with the text's layer, derived class and content, the
+  conditions of D10 it fails, the reading and value found beside the
+  scene's kind and value, the foot level, d*, W and the distance from the
+  mark's point to the text; each text counted under `not_listed` or
+  `usable_not_used` by handle, layer, derived class, content, reading,
+  value and survey coordinates, with the nearest eligible line by handle
+  and class, d*, the range of foot levels and the kind settle gives, and
+  the scene list that holds it; whether every label of one layer is
+  affected. Likely causes: label on a layer with no class in the layer map,
+  number read in the wrong unit, level of the top read as a height because
+  the foot is at the wrong level, label given to a line of the other kind,
+  label set aside as annotation, reach other than the contract's.
 
 ### M1 — Model stays within its budgets
 
@@ -2243,6 +2490,61 @@ through a shared definition are listed here once: `stage` (D0);
   both values; for (1) to (3) both values; and, when (1) fails, the words
   "the contract asks for a validation build before delivery".
 
+### X5 — The report of height labels exists and agrees with the survey
+
+- **Requirements:** REQ-017
+- **Stage:** 1
+- **Category:** process
+- **Severity:** major
+- **Decided by:** code
+- **Method:** The report is `<job>/height-labels.yaml`, written when the
+  layer map was confirmed: a list `height_labels` with one row for each
+  source layer that holds a text stating a height. The evaluator counts,
+  for each source layer, over every height text (D10) on it, whatever its
+  derived class and off site or not; and in this criterion every usable
+  entity of an upright class is an eligible line, off site or not, because
+  the report is made before the local origin exists. D is the number of
+  texts with reading `height` or `metres`, U the number with reading
+  `unclear`, and C the number counted in D that are beside a line. R is the
+  sum of a row's `height_above_ground`, `level_of_top`, `not_settled` and
+  `beside_nothing`, and zero for a layer with no row. Four counts.
+  `file_errors`: 1 when the file is missing or does not parse as YAML that
+  holds the list; otherwise the rows that lack one of the keys `layer`,
+  `class`, `height_above_ground`, `level_of_top`, `not_settled`,
+  `beside_nothing`, `beside`, `wording` and `used_by_the_build`, that hold
+  a count that is not a whole number of zero or more, whose `beside` values
+  do not sum to `height_above_ground` plus `level_of_top`, or whose `layer`
+  another row has. `layers_differ`: layers where R is below D or above
+  D + U. `class_differs`: rows whose `class` is not the derived class of
+  the height texts on that layer, or whose `used_by_the_build` is not false
+  for `ignore` and true for every other class. `beside_differs`: rows whose
+  `beside_nothing` is above R − C. How a row divides its texts between a
+  height above the ground, the level of a top and not settled is not
+  compared with the scene: the report judges a number against the nearest
+  ground level and the build against the foot of the line on the terrain,
+  so the two can differ on a correct job. No count here uses a level, so
+  none can fail for that reason. Report each row beside D, U and C, and
+  beside the scene's marks on that layer by kind.
+- **Threshold:** `file_errors`, `layers_differ`, `class_differs` and
+  `beside_differs` = 0, with `survey.height_label_reach_m` as the reach of
+  a label.
+- **Basis:** Design proposal, no published anchor. Owner decision D-30.
+- **Contract fields:** `survey.height_label_reach_m`
+- **Script:** `evaluator/checks/check_process.py`
+- **Evidence:** `evidence/process.json`
+- **Not applicable when:** never
+- **Unknown when:** the contract has no `survey.height_label_reach_m`, so
+  that `beside_differs` cannot be counted, and no other count is above zero
+  (`undecidable`). A missing or unreadable report is a `fail` of
+  `file_errors`, not an `unknown`.
+- **Feedback must state:** the four counts; for `file_errors` the path
+  looked for and each faulty row; each layer that differs with its row, D,
+  U, C and R; the class in the report beside the derived class; and the
+  words "the report is written when the layer map is confirmed". Likely
+  causes: layer map confirmed before the report existed, survey or layer
+  map changed after the report was written, reach changed in the contract
+  after it.
+
 ### V1 — Visual screen from fixed cameras
 
 - **Requirements:** REQ-020, REQ-040, REQ-041, REQ-053
@@ -2375,7 +2677,7 @@ build; a real verdict has one row per criterion that is run.
 
 ```json
 {
-  "spec_version": "0.5.0",
+  "spec_version": "0.6.0",
   "contract_id": "job-0042",
   "model_sha256": "3b7e1f0a9c4d2e6b8a5f7c1d0e9b3a2c4d6e8f0a1b3c5d7e9f1a2b4c6d8e0f13",
   "build_kind": "delivery",
@@ -2474,8 +2776,9 @@ this section defines the set to build.
 Each fixture is a job folder under `evaluator/fixtures/<name>/` with the
 layout of a job, plus `expected.json` (the expected verdict and the expected
 status of every criterion that is run). A stage 1 fixture holds its survey,
-contract, confirmed layer map, and stored `scene.json`, `build-log.json` and
-`model.dxf`; it needs no CAD program. A stage 2 fixture also holds
+contract, confirmed layer map, `height-labels.yaml`, and stored `scene.json`,
+`build-log.json`, `model.dxf` and `model.dae`;
+it needs no CAD program. A stage 2 fixture also holds
 `recorded/` (the audit output for its `model.skp` on the pinned SketchUp
 version), and `evaluator/run_fixtures.py` runs it in two tiers: tier 1 on
 `recorded/` without SketchUp, tier 2 with the audit run again.
@@ -2495,19 +2798,22 @@ for a reference, `pass` or `not_applicable` throughout and the verdict
 for the other tables, what the row says. A fixture plants one defect. "Also
 changes" is this file's expectation; `expected.json`, confirmed by a person
 when the fixture is made, is the record. Every reference contract carries `stage`,
-`tolerances.flat_gradient` and `survey.line_level_reach_m`.
+`tolerances.flat_gradient`, `survey.line_level_reach_m`,
+`survey.height_label_reach_m` and `survey.height_label_max_m`.
 
 ### References
 
 | Fixture | Stage | Content | Expected |
 |---|---|---|---|
-| `ref-check` | 1 | Sloping site with a bank. Contours used as a check; `validation.holdout_fraction` zero; one delivery round. A grid of spot levels with one enclosed gap wider than `terrain.max_level_gap_m` and an open bay at the edge; a building with levels on its outline; road and paving edges with levels on them; steps; walls, one with a height note; a retaining wall; fence, hedge, kerb, pond, boundary, service covers; a draped tree layer; a wall that runs beyond the levels; one level left alone beyond the edge; one level inside the building; coping levels further than R from every wall; a line drawn twice; a plan in millimetres with levels written in metres; three levels on the ground-level layer that labels name as cable heights, left out by the review; one level with no label that stands off its neighbours, kept and raised as a question; one draped line further than `intake.max_origin_distance_m` from the site, left out and listed in scene `off_site`; `model.dae` beside the drawing | `PASS`; P3, X4 and T7 `not_applicable` |
+| `ref-check` | 1 | Sloping site with a bank. Contours used as a check; `validation.holdout_fraction` zero; one delivery round. A grid of spot levels with one enclosed gap wider than `terrain.max_level_gap_m` and an open bay at the edge; a building with levels on its outline; road and paving edges with levels on them; steps; walls: one drawn as two lines end to end, with a label that gives a height on the first line and two labels that give levels of the top on the second, and one with no label; a retaining wall; a fence with one label that gives a height; a closed fence with two such labels; a hedge with a label that says hedge; a label on an ignored layer beside the unlabelled wall; a text that states a height beside no line; the text `1.2m wide` beside a wall, set aside as annotation; `height-labels.yaml`; kerb, pond, boundary, service covers; a draped tree layer; a wall that runs beyond the levels; one level left alone beyond the edge; one level inside the building; coping levels further than R from every wall; a line drawn twice; a plan in millimetres with levels written in metres; three levels on the ground-level layer that labels name as cable heights, left out by the review; one level with no label that stands off its neighbours, kept and raised as a question; one draped line further than `intake.max_origin_distance_m` from the site, left out and listed in scene `off_site`; `model.dae` beside the drawing | `PASS`; P3 and X4 `not_applicable` |
 | `ref-build` | 1 | The same site with contours shaping the terrain and `validation.holdout_fraction` above zero, enough spot levels that the holdout reaches `validation.min_checkpoints_for_claim`; `round-1` validation and `round-2` delivery. Needs the holdout selector | `PASS` in both rounds; P9 `not_applicable` |
 | `ref-site` | 2 | The stage 2 reference of 0.2.0, with buildings as outlines | `PASS` |
 
 ### Seeded defects, stage 1
 
-Made from `ref-check` unless the defect names `ref-build`.
+Made from `ref-check` unless the defect names `ref-build`. A defect planted
+in the drawing is planted in `model.dae` as well, unless the row names one
+of the two files.
 
 | Fixture | Planted defect | Target | Also changes |
 |---|---|---|---|
@@ -2580,7 +2886,18 @@ Made from `ref-check` unless the defect names `ref-build`.
 | `t2-assumed-layer` | A wall of assumed height written to `3D-WALL` | T2 | none |
 | `t6-shared-layer` | Fences written to the wall layer | T6 | none |
 | `t6-extruded-kerb` | A kerb drawn as upright faces | T6 | L7 |
-| `t7-level-top` | Coping levels on a wall line; the wall at one height above the ground | T7 | none |
+| `t2-tops-not-drawn` | The labelled fence drawn at the default height on `3D-FENCE`; scene `geometry.tops` unchanged | T2 | T7 |
+| `t2-top-on-assumed-layer` | The faces of the labelled fence written to `3D-FENCE-ASSUMED-HEIGHT` | T2 | none |
+| `t7-one-height` | The two-line wall at one height above the ground, the first label's, in scene `geometry.tops` and in the drawing | T7 | none |
+| `t7-run-not-covered` | The second line of the two-line wall given the default height on the assumed layer, its two labels listed under `unclassified`, `height_run` removed | T7 | T9 |
+| `t7-no-point-at-label` | The scene point and the face corners at the fence's label removed, so that one face spans the place | T7 | none |
+| `t9-label-not-used` | The fence's label left out of `height_marks` and listed under `unclassified`; the fence at the default height on the assumed layer, in scene, build log and drawing | T9 | none |
+| `t9-wrong-number` | One mark's `value` twice what its text states, with tops and drawing following it | T9 | T7 `unknown` |
+| `t9-level-as-height` | One mark of kind `top_level` given kind `height`, with tops and drawing following it | T9 | T7 `unknown` |
+| `t9-wrong-line` | The hedge's label given to the wall beside it, with tops and drawing following it | T9 | T7 `unknown` |
+| `t9-not-listed` | The text that states a height beside no line missing from scene `unclassified` | T9 | C3 |
+| `x5-report-absent` | No `height-labels.yaml` in the job folder | X5 | none |
+| `x5-report-stale` | `height-labels.yaml` without the row of the label layer | X5 | none |
 | `m1-over-budget` | Contract face budget below the drawing's face count | M1 | none |
 
 ### Seeded defects, stage 2
@@ -2605,8 +2922,8 @@ Made from `ref-site`. They cannot be built before T-202.
 ### Negative fixtures
 
 These must not trigger. They guard against failing a correct model. The
-first seven are already part of `ref-check` and are named so that each has a
-test of its own.
+first eleven are already part of `ref-check` and are named so that each has
+a test of its own.
 
 | Fixture | Content | Expected |
 |---|---|---|
@@ -2617,6 +2934,10 @@ test of its own.
 | `neg-off-site` | The far draped line, left out and listed | G6, C1, C3 and L9 `pass` |
 | `neg-named-levels` | The three named levels, left out of the terrain | T8 and P2 `pass`; `confirmed_not_ground` holds 3 |
 | `neg-delivery-only` | `validation.holdout_fraction` zero, one delivery round | P3 and X4 `not_applicable`, P3 `feedback` as fixed; verdict `PASS` |
+| `neg-label-ignored-layer` | The label on the ignored layer, not used and in no scene list; the wall beside it at the default height | T9 and T7 `pass`; X5 `pass` with the layer's row |
+| `neg-unclear-label` | The text `1.2m wide` beside a wall, set aside as annotation | T9 `pass`, the text reported as `unclear` |
+| `neg-closed-run` | The closed fence with two labels, its top changing at the place where the line starts | T7 `pass` |
+| `neg-label-beside-nothing` | The text that states a height beside no line, listed under `unclassified` | T9 and C3 `pass` |
 | `neg-level-terrace` | Flat triangles with a spot level at a corner | P4 `pass` |
 | `neg-no-contours` | Contract says `check`, survey has no contour | P9 `not_applicable`; P3 states `none` |
 | `neg-context-layer` | Entities on a layer named in `context_entities` | C2 and T6 `pass` |
@@ -2662,7 +2983,10 @@ For the owner, most important first:
    fallbacks: the stage is read from which model file the builder wrote, so
    the builder chooses its own grading; P4 is `unknown`, and a job with
    `process.majors_block` true escalates on it at once; only a level lying
-   on a line marks it, so P11 and P12 see few marks and T7 almost none.
+   on a line marks it, so P11 and P12 see few marks.
+   `survey.height_label_reach_m` and `survey.height_label_max_m` are
+   optional too: without them T7 and T9 are `unknown` on a survey that
+   holds a text stating a height.
    Decide whether such contracts are amended, which X1 reports as a changed
    section.
 3. `tolerances.contour_check_min_share` and `terrain.max_level_gap_m` are
@@ -2694,10 +3018,10 @@ For the owner, most important first:
     reported. A contract amended on purpose has no sanctioned route, and a
     change to the evaluator's scripts during a job fails X2 until the
     baseline round is evaluated again.
-11. REQ-039 is graded only where the layer map gives a layer the class
-    `top_level` and its levels mark a wall. Heights written as labels are
-    not read (T-135); what the top does beyond the first and last height is
-    open (Q-03).
+11. REQ-039 (e): a level on a layer given the role of top levels is not
+    used as a height (T-130). T5 keeps such levels out of the terrain and
+    they stay in the drawing as `3D-TOP-LEVELS` points; nothing compares a
+    wall top with them.
 12. REQ-033 in stage 1: a layer given the class `tree` fails P1 unless the
     canopy outlines are drawn. The designed route is the class `draped`.
 13. Stage 1 has no visual screen. Decide whether a rendered view of the
@@ -2810,8 +3134,94 @@ Added in 0.5.0, for the owner:
     without the evaluator being able to confirm it; G6 reports these and
     C3 leaves them out of the unclassified share.
 
+Added in 0.6.0, for the owner:
+
+44. REQ-039 (a) does not say from which point of a text its distance to a
+    line is taken. D10 takes the insertion point and the alignment point as
+    certain and allows the written length W, one text height for each
+    character, as slack; an MTEXT has none. A mark up to W from the nearest
+    point of the nearest line therefore passes T9, and a label that the
+    pipeline's own estimate of a text's length brings within reach from
+    further than H + W fails it.
+45. REQ-039 (a), "a number followed by `m`". The pipeline reads no height
+    in such a text when it also holds a word of another measure (wide, dia
+    and the others D10 lists), `ø` or `/`. The requirement does not say so.
+    D10 calls these texts `unclear` and T9 accepts them used or left out.
+46. REQ-039 (a), "whatever layer it is on, unless the layer is ignored". A
+    layer with no class in the layer map is not ignored, so T9 counts a
+    usable label on it that is not used under `usable_not_used`. The
+    pipeline does not read texts on such layers.
+47. REQ-039 (a) does not say what a number in metres is when it could be
+    both a height and the level of a top, which happens where the ground is
+    within `survey.height_label_max_m` of the datum. D10 follows the
+    pipeline: the label is not usable and the line takes the default.
+48. REQ-039 (b), a straight run between two levels of the top that would
+    meet the ground. The pipeline runs the height evenly instead and logs
+    it. T7 accepts either and reports the stretch.
+49. REQ-039 (b) does not say where a closed run starts, and so where its
+    top may change from the last label's height to the first's. T7 accepts
+    the change anywhere in one stretch between two labels.
+50. Two labels that mark one place. The pipeline uses the one nearer the
+    line; REQ-039 does not say. T9 excuses an unused label when another
+    label's mark stands within its slack, so a label left out by mistake
+    within its written length of a used one is not caught.
+51. A label that is not used is listed under `unclassified` and counts in
+    the unclassified share (C3). Whether a label can be used is known only
+    after the terrain is built, so the build cannot stop and ask for these
+    (REQ-012), and C3 can fail a share that the build did not stop on.
+52. T7 and T9 are `major`, as T2 is. A model whose tops contradict its
+    labels can therefore be accepted with the failure listed, unless
+    `process.majors_block` is true. Decide whether they should be blockers.
+53. `survey.height_label_reach_m` and `survey.height_label_max_m` are design
+    values with no published anchor.
+54. X5 reads `height-labels.yaml`, which REQ-063 does not name among the
+    evaluator's inputs. The report carries no hash of the survey or of the
+    layer map, so X5 sees a stale report only through its counts, and it
+    cannot see when the report was written or whether it was shown.
+55. T7 measures chainage by the foot of a position on the survey trace
+    (D7). On a line that runs back along itself the foot is not unique. D2
+    calls a trace closed by its flag or by `tolerances.horizontal_m`; a
+    pipeline that closes a wider gap makes one closed run where D10 finds an
+    open one. Neither has been run on a real drawing.
+
 ## Changelog
 
+- **0.6.0** (2026-12-28): Revised for requirements 0.6.0 (REQ-017 new,
+  REQ-032 and REQ-039 revised; decisions D-30 to D-34). 47 criteria:
+  27 blocker, 19 major, 1 advisory. 37 run on a stage 1 job (23 blocker,
+  14 major) and 33 on a stage 2 job (17 blocker, 15 major, 1 advisory). No
+  ID was renumbered or retired, and no severity changed.
+  - T7 is rewritten under its ID (REQ-039 (b) and (c), REQ-032; major;
+    `check_features.py`, `evidence/features.json`). It measures the tops of
+    walls, fences and hedges against the labels of their run, and no longer
+    reads levels of role `top` (REQ-039 (e)) or `survey.line_level_reach_m`.
+    `tops_missed` and `tops_not_between` keep their names; new fields are
+    `marks_without_point`, `features_not_from_labels`, `tops_without_label`,
+    `run_differs` and `level_runs_at_ground`. Its fixed sentence for
+    `not_applicable` changed.
+  - New: T9 (REQ-039 (a) and (d); major; stage 1 and 2), decided by
+    `check_features.py` in `evidence/features.json`. X5 (REQ-017; major;
+    stage 1), decided by `check_process.py` in `evidence/process.json`.
+    D10 defines height texts, marks and runs and is shared code.
+  - T2 (`check_features.py`): an upright feature with `geometry.tops` needs
+    no `height` entry and fails with one; (d) compares its faces with
+    `geometry.tops`; (f) wants its faces off the assumed layer. It also
+    cites REQ-039.
+  - C2 (`check_completeness.py`): `wrong_source` leaves out a handle that
+    the feature's own `height_marks` names. C1 and C3 measure as before: a
+    label's text is accounted for in the feature that uses it or in
+    `unclassified`.
+  - D2: the survey index gains `height_texts`. D3: "faces over a segment".
+    D4: the build log's `unclassified` and its `heights` stage are read.
+    `prepare_inputs.py` records whether the report is present.
+  - `height-labels.yaml` is an input, read by X5 only.
+  - Fixtures: `ref-check` gains labelled walls, fences and a hedge and the
+    report; `t7-level-top` is replaced by twelve seeded defects for T2, T7,
+    T9 and X5, with four negative fixtures.
+  - Not changed, and checked against the new scene fields: P1 and P5
+    (measured on E(f), which holds the faces whatever their top), L7 and L9
+    (a scene segment is realised as before), X4 (a change of labels shows
+    in `source.handles` and `dimensions`).
 - **0.5.0** (2026-12-28): Revised for requirements 0.5.0 (REQ-007 new,
   REQ-015 revised). 45 criteria: 27 blocker, 17 major, 1 advisory. 35 run on
   a stage 1 job (23 blocker, 12 major); the 32 of a stage 2 job are

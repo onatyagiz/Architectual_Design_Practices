@@ -142,8 +142,11 @@ def test_draped_layers_lie_on_the_terrain_and_notes_are_read(stage1):
     assert drain["source"]["handles"] == [f["drain"]] and drain["tag"] == "Draped"
     for x, y, level in drain["geometry"]["points"]:
         assert abs(z(x, y) - level) <= 0.001
-    fence = by_class(scene, "fence")[0]["dimensions"]["height"]
-    assert fence == {"value": 1.25, "provenance": "measured", "source": f"handle:{f['fence_note']}"}
+    # the note beside the fence states its height: the top stands that far above the foot, all along it
+    fence = by_class(scene, "fence")[0]
+    assert "height" not in fence["dimensions"]
+    assert [(m["handle"], m["kind"], m["value"]) for m in fence["height_marks"]] == [(f["fence_note"], "height", 1.25)]
+    assert all(abs(top - p[2] - 1.25) < 1e-6 for top, p in zip(fence["geometry"]["tops"], fence["geometry"]["points"]))
     assert scene["not_modelled"] == [{"layer": "ANNOT", "count": 1, "handles": [f["plain_note"]], "reason": "annotation"}]
     assert "ANNOT" not in [u["layer"] for u in scene["unclassified"]]
     assert "DRAIN-RUN" not in [u["layer"] for u in log["unclassified"]]

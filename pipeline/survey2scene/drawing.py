@@ -68,7 +68,13 @@ def items(scene: dict) -> Iterator[Item]:
     for f in scene["features"]:
         cls, pts, dims = f["class"], f["geometry"]["points"], f.get("dimensions", {})
         gtype = f["geometry"]["type"]
-        if cls in UPRIGHT:
+        if cls in UPRIGHT and f["geometry"].get("tops"):
+            # the top the labels beside the line state, point by point
+            tops = f["geometry"]["tops"]
+            for k, (p, q) in enumerate(zip(pts, pts[1:])):
+                if p[:2] != q[:2]:
+                    yield Item(UPRIGHT[cls], "face", [at(p), at(q), (q[0], q[1], tops[k + 1]), (p[0], p[1], tops[k])])
+        elif cls in UPRIGHT:
             height = dims["height"]
             layer = UPRIGHT[cls] + (ASSUMED if height["provenance"] == "assumed" else "")
             for p, q in zip(pts, pts[1:]):

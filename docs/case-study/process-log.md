@@ -601,6 +601,76 @@ from 19 December.*
   last work, on a branch that was not yet merged, with the browser signed
   out of GitHub so that no pull request could be opened.
 
+#### 25. The heights had been written on the drawing all along
+
+- **What prompted it:** the owner asked that the framework check every
+  layer of a drawing for text beside the base of a wall or fence that gives
+  its height, on a layer of levels or any other, and give the wall or fence
+  that height; and that this be done at the first stage, when the
+  parameters are set (D-30).
+- **What the last round showed:** in round 6 every one of 805 wall lines and
+  120 fence lines had the height assumed from the contract. The build
+  listed 45 height notes on the label layer as lying beside no wall or
+  fence. Measured against the drawing, 44 of them lay between 0.05 m and
+  0.86 m from one.
+- **The cause:** when a survey is moved to a local origin (entry 9) its
+  points move, but the points along a text's baseline, which a note is
+  found by, had been left in survey coordinates. No note had been within
+  reach of a line on any survey moved that way. The task list had fence
+  notes as done, from a survey built before that change. The tests had not
+  caught it: a test survey near the origin is not moved, and the one built
+  far from it carried no note.
+- **Three further limits behind it:** one note served one line; a number
+  followed by `m` alone, which the owner had read as the level of the
+  coping (D-25), was not read; and a note gave a height only to the line it
+  lay beside, where this surveyor draws a wall as many lines end to end.
+- **What changed:** one reader of height labels (`labels.py`), used by the
+  first stage and by the build. The first stage reports, layer by layer,
+  the texts that state a height, at the proposal and again when the map is
+  confirmed (REQ-017). The build gives each run of wall, fence or hedge the
+  top its labels state (REQ-039, rewritten): the scene holds the level of
+  the top at every point of the line. Two contract fields set the reach of
+  a label and the greatest height it may give. Decisions D-31 to D-34 are
+  the framework's own defaults (D-27), for the owner to change.
+- **Measured on the test-area crop, round 7:** 86 labels are read, 45 as a
+  height above the ground and 41 as the level of the top; 56 lie beside a
+  wall and 30 beside a fence; none is left over. Before lines were joined
+  into runs, 55 of the 805 wall lines and 24 of the 120 fence lines took a
+  stated height. With runs, 449 wall lines (1,375 m of 2,276 m) and 44
+  fence lines (531 m of 711 m) do. 24 runs have more than one line; the
+  longest has 117. The stated heights at the points of those lines run
+  from 0.46 m to 3.88 m.
+- **Not settled:** 135 m of wall with an assumed height runs within 0.6 m
+  of wall with a stated one, most likely the other face of the same wall
+  (T-137). The owner asked, for later, whether a wall has one height or a
+  varying one; as built it varies between labels (Q-14). Levels on a layer
+  given the role of top levels are not yet used as labels.
+- **The evaluation, in part:** the specification was revised to 0.6.0 by
+  its writer agent: two criteria added (T9, which texts are height labels
+  and that each is used or listed; X5, the first-stage report), T7 rewritten
+  to measure the tops along a run, and T2, C2 and C3 changed. The check
+  scripts were not brought up to it in this piece of work (T-170), so round
+  7 has no grade against 0.6.0. Graded by the 0.5.0 scripts it stands as
+  round 6 did, with T2 failing in addition, because those scripts expect
+  every wall and fence to carry one height.
+- **What the specification's writer could not settle from the requirement:**
+  eleven points, among them: from which point of a text its distance to a
+  line is measured (the pipeline estimates the length of the text from a
+  character width fixed in the code); words such as "wide" and "dia" that
+  the pipeline takes as another measure; the nearer of two labels at one
+  point being the one used; the top following the ground where a straight
+  run of level would pass below it; and that labels found unusable after
+  the terrain is built are added to the entities not built after the
+  ceiling on that share has been checked. Each needs a ruling (T-170). The
+  writer also found the report calling a layer with no class "used by the
+  build" when the build did not read it; the build was changed to read it.
+- **Raised by the owner while this was being built**, and recorded as
+  tasks: walls to be capped (T-136); what the colours of the elements mean
+  (T-146); a default rule for when contours go into the terrain (T-126);
+  and that every project should begin with an analysis stage that sets the
+  parameters from the survey itself, which the repository has only in part
+  (T-117).
+
 ## Themes
 
 These are the writer's readings of the events above (written by the
