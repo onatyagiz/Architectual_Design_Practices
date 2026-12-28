@@ -44,7 +44,12 @@ when the user specifies a drawing. Quote paths and substitute actual values.
    layers and reasons, the problems by kind from `problem_summary`, and
    what `survey_review` in the build log decided and asks. Identify
    user-approved ignored layers separately.
-6. Then ask what should change. A layer's class goes through
+6. Grade the round: run
+   `python evaluator/run_checks.py --job "DIR" --round N --kind delivery`
+   with the `.venv` Python. Report the verdict, each failing or unknown
+   blocker with its measured value, and the path of `verdict.json`. Do not
+   edit anything under `evaluator/` to change a result.
+7. Then ask what should change. A layer's class goes through
    `confirm-map`; a survey setting or a default dimension is the user's
    stated value written into `contract.yaml`. Run again: it builds the
    next round and keeps the earlier ones.

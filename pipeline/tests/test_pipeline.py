@@ -337,14 +337,33 @@ def test_a_stray_line_at_the_drawing_origin_does_not_keep_the_site_far_away(make
     assert next(s for s in far.log()["stages"] if s["stage"] == "origin")["origin_from"] == "levels"
     v = np.array(b["terrain"]["vertices"])
     assert np.hypot(v[:, 0], v[:, 1]).max() < 1000
-    assert len(b["terrain"]["vertices"]) == len(a["terrain"]["vertices"])
-    assert len(b["terrain"]["triangles"]) == len(a["terrain"]["triangles"])
+    # Four levels on a circle can be joined by either diagonal, and which one is chosen can differ
+    # between the two builds. A point of a line laid on that ground is then kept in one and left
+    # out in the other, so the counts agree closely, not exactly.
+    assert abs(len(b["terrain"]["vertices"]) - len(a["terrain"]["vertices"])) <= 5
+    assert abs(len(b["terrain"]["triangles"]) - len(a["terrain"]["triangles"])) <= 10
     terrain = next(s for s in far.log()["stages"] if s["stage"] == "terrain")
     assert terrain["constraint_segments_not_edges"] == 0 and terrain["points_not_triangulated"] == 0
-    assert terrain == next(s for s in near.log()["stages"] if s["stage"] == "terrain")
+    same = lambda t: {k: v for k, v in t.items() if k not in ("vertices", "triangles")}   # noqa: E731
+    assert same(terrain) == same(next(s for s in near.log()["stages"] if s["stage"] == "terrain"))
     z = sampler(b)
     for x, y, level in [s for s in far.info["spots"].values() if not indoors(s[0], s[1])]:
         assert abs(z(x + 368000.0 - ox, y + 132000.0 - oy) - level) <= 0.001
+    # the stray line is not part of the site: it is listed, and it is in no file
+    stray = far.info["features"]["stray"]
+    assert [(o["layer"], o["handles"]) for o in b["off_site"]] == [("V-SITE-FENC", [stray])]
+    assert "1000 m from the site" in b["off_site"][0]["reason"]
+    assert all(stray not in f["source"]["handles"] for f in b["features"])
+    assert max(math.hypot(p[0], p[1]) for f in b["features"] for p in f["geometry"]["points"]) < 1000
+    assert a["off_site"] == [] and len(b["features"]) == len(a["features"])
+    assert any("from the site and are left out" in p for p in far.log()["problems"])
+    assert far.log()["unclassified_share"] <= near.log()["unclassified_share"]     # it is not counted as unclassified
+    assert main_export(far) == 0
+    import ezdxf
+    drawing = ezdxf.readfile(far.path / "round-1" / "build" / "model.dxf").modelspace()
+    xs = [v[0] for e in drawing if e.dxftype() == "3DFACE" for v in (e.dxf.vtx0, e.dxf.vtx1, e.dxf.vtx2)]
+    xs += [v.dxf.location[0] for e in drawing if e.dxftype() == "POLYLINE" for v in e.vertices]
+    assert min(xs) > 367000        # nothing drawn back at the drawing origin
 
 
 def test_the_scene_holds_only_the_points_the_terrain_uses(built):
@@ -418,6 +437,16 @@ def test_a_level_that_a_label_names_as_something_else_is_left_out_without_asking
     assert review["questions"][0]["default"].startswith("yes")
     z = sampler(scene)
     assert abs(z(22.3, 41.2) - ground(22.3, 41.2)) < 0.5      # no spike where the cable was
+
+
+def test_a_label_names_a_level_only_within_the_reach_the_contract_gives(make_job):
+    job = make_job(cable=True, contract={"survey.level_label_reach_m": 0.0001})
+    assert job.build("delivery", 1) == 0
+    review = job.log()["survey_review"]
+    # the label is now too far from the cable level to name it: nothing is decided, and it is asked about
+    assert review["decided"] == []
+    assert {job.info["cable"], job.info["unexplained"]} <= {h for q in review["questions"] for h in q["handles"]}
+    assert job.info["cable"] in set(job.scene()["terrain"]["inputs"]["spot_levels"])
 
 
 def test_a_clean_survey_raises_no_questions(built):

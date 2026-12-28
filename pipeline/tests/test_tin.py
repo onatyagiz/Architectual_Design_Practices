@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from survey2scene import StopBuild
-from survey2scene.tin import Constraints, PointStore
+from survey2scene.tin import Constraints, PointStore, straight_runs
 
 GRID = (368000.0, 347000.0)   # as far out as a national-grid survey with a poor local origin
 
@@ -110,6 +110,35 @@ def survey_with_a_gap(fill: bool):
                 dx, dy = rng.uniform(-0.5, 0.5, 2)
                 store.add(x + dx, y + dy, 50.0 + 0.05 * (x + dx) + 0.02 * (y + dy), "spot")
     return Constraints(store, 25.0, fill).conform(40)
+
+
+def test_points_the_contract_calls_the_same_position_are_one_terrain_point():
+    """Two survey points a fraction of a millimetre apart would give a triangle
+    thinner than the tolerance, so the store merges below the distance it is given."""
+    fine, coarse = PointStore(0.001), PointStore(0.001, 0.001)
+    for store in (fine, coarse):
+        store.add(10.0, 10.0, 5.0, "spot")
+        store.add(10.0004, 10.0003, 5.0, "spot")      # half a millimetre away
+        store.add(10.0, 10.002, 5.0, "spot")          # two millimetres away
+    assert len(fine) == 3 and len(coarse) == 2
+
+
+def test_a_point_within_tolerance_of_the_line_between_its_neighbours_is_left_out():
+    """A point added where a line crosses a terrain edge can fall a few
+    millimetres from a vertex of the line and less than the tolerance off the
+    straight line past it. Only one of the pair goes into the terrain."""
+    line = [(0.0, 0.0, 5.0), (0.050, 0.0005, 5.05), (0.053, 0.0, 5.053), (1.0, 0.4, 6.0)]
+    assert straight_runs(line, 0.001, level_tol=0.001) == [0, 2, 3]
+    # a fold in the ground at that point keeps it
+    fold = [line[0], (0.050, 0.0005, 5.20), line[2], line[3]]
+    assert straight_runs(fold, 0.001, level_tol=0.001) == [0, 1, 2, 3]
+    # so does a flag that says the point must stay, and the ends always stay
+    assert straight_runs(line, 0.001, fixed=[False, True, False, False], level_tol=0.001) == [0, 1, 2, 3]
+    # a gentle curve is not straightened bit by bit: each point is near the line
+    # between its neighbours, but the points left out must all stay near the line that replaces them
+    arc = [(x, 0.002 * x * (10 - x)) for x in range(11)]
+    kept = straight_runs(arc, 0.001)
+    assert kept[0] == 0 and kept[-1] == 10 and len(kept) == 11
 
 
 def test_a_gap_shut_in_by_levels_is_bridged_and_one_open_to_the_edge_is_not():

@@ -7,7 +7,7 @@
 # reports/SketchUp survey to 3D automation.md. Values marked PLACEHOLDER have
 # no published anchor and must be set per project.
 
-contract_version: "0.5.0"
+contract_version: "0.7.0"
 job_id: "job-0001"
 stage: 1                        # 1: a 3D drawing for ZWCAD or AutoCAD. 2: a SketchUp model
 
@@ -23,6 +23,10 @@ survey:
   contour_interval_m: 0.25
   line_level_reach_m: 0.1       # a level marker this close to a line gives the line its
                                 # level there; design value, no published anchor
+  level_label_reach_m: 10.0     # a label this close to a level is read as naming that
+                                # level; design value, no published anchor
+  level_label_match_m: 0.015    # the number on a label may differ from the level it
+                                # names by this much; design value, no published anchor
   contours_use: "build"         # build: contours shape the terrain (sparse spot levels)
                                 # check: built from spot levels, compared with the contours
   vertical_datum: null

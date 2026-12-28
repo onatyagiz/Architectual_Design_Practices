@@ -123,7 +123,9 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
     # what the contract sets, the build uses; a contract written before it had these fields leaves them to
     # the parameters
     params = replace(params, flat_gradient=tol.get("flat_gradient", params.flat_gradient),
-                     line_level_snap_m=survey_cfg.get("line_level_reach_m", params.line_level_snap_m))
+                     line_level_snap_m=survey_cfg.get("line_level_reach_m", params.line_level_snap_m),
+                     feature_level_label_max_m=survey_cfg.get("level_label_reach_m", params.feature_level_label_max_m),
+                     feature_level_label_match_m=survey_cfg.get("level_label_match_m", params.feature_level_label_match_m))
 
     # ---- intake ---------------------------------------------------------
     survey = read_survey(job_dir / survey_cfg["file"], survey_cfg.get("drawing_units"), tol["curve_chord_m"],
@@ -166,7 +168,20 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
         offset = (float(math.floor(np.median(site[:, 0]))), float(math.floor(np.median(site[:, 1]))), 0.0)
         for e in survey.entities:
             e.points = [(p[0] - offset[0], p[1] - offset[1], p[2]) for p in e.points]
-    stage("origin", survey_reach_m=_r(reach), origin_offset=list(offset), origin_from=basis)
+
+    # What the drawing holds far from the site is not part of the site: a block or a line left at the
+    # drawing origin, say. It is left out of everything and listed (REQ-007).
+    limit = contract["intake"]["max_origin_distance_m"]
+    total_entities = len(survey.entities)
+    far = [e for e in survey.entities if any(math.hypot(p[0], p[1]) > limit for p in e.points)]
+    off_site: dict[str, list[str]] = defaultdict(list)
+    for e in far:
+        off_site[e.layer].append(e.handle)
+    if far:
+        gone = {id(e) for e in far}
+        survey.entities = [e for e in survey.entities if id(e) not in gone]
+        live = [e for e in live if id(e) not in gone]
+    stage("origin", survey_reach_m=_r(reach), origin_offset=list(offset), origin_from=basis, off_site=len(far))
 
     # ---- levels ---------------------------------------------------------
     levels = recover(survey.entities, survey.written_factor, params.level_text_max_m,
@@ -216,7 +231,10 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
     unused = levels.unused + unused
     unresolved = [e for e in survey.entities if e.cls == "unresolved"]
     not_built = [(e, "no rule in the layer map matches this layer") for e in unresolved] + unused
-    share = len(not_built) / max(1, len(survey.entities))
+    share = len(not_built) / max(1, total_entities)
+    if far:
+        problems.append(f"{len(far)} entity(ies) lie more than {limit:g} m from the site and are left out of the "
+                        f"model (layers: {', '.join(sorted(off_site))})")
     by_layer: dict[str, list[str]] = defaultdict(list)
     reasons: dict[str, Counter] = defaultdict(Counter)
     for e, why in not_built:
@@ -230,7 +248,7 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
     if share > ceiling and not accept_unclassified:
         raise StopBuild(
             "classification",
-            f"{len(not_built)} of {len(survey.entities)} entities ({share:.1%}) are not built, "
+            f"{len(not_built)} of {total_entities} entities ({share:.1%}) are not built, "
             f"above the contract ceiling of {ceiling:.1%}",
             "Show the user the unclassified layers in this log. Either map them with "
             "'confirm-map --assign LAYER=class' or build again with --accept-unclassified.",
@@ -256,7 +274,7 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
                 kept.append(s)
         used_spots = kept
 
-    store = PointStore(tol["level_match_m"])
+    store = PointStore(tol["level_match_m"], tol["horizontal_m"])
     # the job contract sets the limit; a contract written before it had the field leaves it to the parameters
     max_gap = (contract.get("terrain") or {}).get("max_level_gap_m", params.terrain_max_edge_m)
     constraints = Constraints(store, max_gap, params.terrain_fill_enclosed)
@@ -399,6 +417,8 @@ def _build(job_dir: Path, kind: str, params: Params, accept_unclassified: bool, 
         "not_modelled": [{"layer": layer, "count": len(h), "handles": sorted(h), "reason": "annotation"}
                          for layer, h in sorted(notes_by_layer.items())],
         "excluded_outliers": sorted(levels.excluded, key=lambda d: d["handle"]),
+        "off_site": [{"layer": layer, "count": len(h), "handles": sorted(h),
+                      "reason": f"further than {limit:g} m from the site"} for layer, h in sorted(off_site.items())],
         "unclassified": [{"layer": layer, "count": len(h), "handles": sorted(h)} for layer, h in sorted(by_layer.items())],
     }
     class_tags = contract["class_tags"]

@@ -40,7 +40,7 @@ from shapely.strtree import STRtree
 from .intake import CURVE_TYPES, Entity, ring
 from .levels import Spot, resample
 from .params import Params
-from .tin import Constraints, PointStore, Tin
+from .tin import Constraints, PointStore, Tin, straight_runs
 
 LIFTED_OUTLINE = {"building", "road", "paving", "step", "bank"}   # outline goes into the terrain
 THICK_STITCHED = {"wall", "retaining_wall", "kerb"}  # both faces can go into the terrain
@@ -510,7 +510,10 @@ def stitch(feats: list[Feature], base: Tin, store: PointStore, constraints: Cons
         if len(plan) < 2:
             return [], True
         pts, inside = base.drape_flags(plan, closed)
-        seq = list(zip(pts, inside))
+        # a point added where the line crosses a terrain edge can fall within the tolerance of a vertex
+        # of the line; of such a pair only one goes into the terrain
+        keep = straight_runs(pts, store.snap, [not flag for flag in inside], store.level_match)
+        seq = [(pts[k], inside[k]) for k in keep]
         if closed:
             seq.append(seq[0])
         runs: list[list[int]] = []

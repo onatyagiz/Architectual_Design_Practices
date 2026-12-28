@@ -29,14 +29,26 @@ only added to.
 
 ## Where things stand
 
-As of the last entry below (19 December 2026): the repository holds a
-research report, a requirements list, a job contract with schemas, three
-agent definitions, an evaluator specification, and a Python pipeline that
-turns a survey drawing into a scene file and a 3D drawing for ZWCAD or
-AutoCAD. The pipeline has been run on three real drawings. SketchUp output
-(stage 2) has not been started. The builder and evaluator loop has not yet
-been run end to end on a real survey; the real runs so far used the pipeline
-directly.
+As of the last entry below (28 December 2026):
+
+- **In the repository:** a research report; a requirements list (0.5.0); a
+  job contract with schemas; three agent definitions; an evaluator
+  specification (0.5.0: 45 criteria, 35 of them run on a stage 1 job); the
+  evaluator's check scripts for stage 1; and a Python pipeline that turns a
+  survey drawing into a scene file, a 3D drawing for ZWCAD or AutoCAD and a
+  file SketchUp opens.
+- **Run so far:** the pipeline on three real drawings, and six rounds on
+  the test-area crop. Rounds 5 and 6 were graded by the check scripts. Both
+  verdicts are `ESCALATE`. Round 6 has three blockers failing and no
+  criterion unmeasured (entry 23).
+- **Not done:** the file for SketchUp has not been opened in SketchUp.
+  Stage 2, a SketchUp model built by the framework, has not been started.
+  The check scripts do not cover stage 2 or validation builds, and the
+  evaluator is not calibrated: the clean synthetic survey does not pass it
+  (T-166).
+- **How the rounds were run:** by the main session, which ran the pipeline
+  and the check scripts itself. The builder and evaluator agents have not
+  yet run the loop between themselves on a real survey.
 
 ## Timeline
 
@@ -484,6 +496,110 @@ visible in a plan view.
 - **Assistant's reading:** this adds to the evaluator's independence, which
   so far rested on what it may read and write. The owner did not give a
   reason.
+
+#### 22. The evaluation is rebuilt for stage 1, and fails the first round it grades
+
+- **What prompted it:** the owner asked whether every change passed through
+  the framework's evaluation. It did not: the evaluator specification still
+  described a SketchUp model, and no check script existed. The owner asked
+  for the evaluation to be revised and every change to be graded (D-24).
+- **What was built:** the requirements were brought up to the decisions
+  taken so far (0.4.0), including the survey review and the file SketchUp
+  opens. The specification was rewritten by its own agent (0.4.1; 44
+  criteria, 34 run on a stage 1 job). A separate agent then wrote the check
+  scripts from the specification alone, without reading the pipeline, with
+  tests that seed six defects and expect each to be caught.
+- **Contract fields:** the specification could not grade four things without
+  a number from the contract, so four optional fields were added, each with
+  a default chosen by the framework (D-27): the stage of the job, what
+  counts as a flat triangle, how close a level marker must be to a line, and
+  how close a label must be to a level.
+- **First verdict:** round 5 of the test area, which the owner had judged
+  good by eye, came back `ESCALATE` with four failing blockers and five that
+  could not be measured because an earlier one failed. Two failures were
+  confirmed against the files by hand: three draped features with points
+  hundreds of kilometres from the site, carried from the survey into both
+  output files; and needle triangles in the terrain where survey points lie
+  a fraction of a millimetre apart, because the pipeline's merge distance is
+  fixed in its code and is tighter than the contract's tolerance. A third is
+  a disagreement of 4 mm between the pipeline and the specification over
+  when a label names a level. The fourth is not yet investigated.
+- **The evaluator against its own reference:** the clean synthetic survey
+  the pipeline's tests use does not pass either. That is recorded as an
+  expected failure in the evaluator's tests, not hidden, and it means the
+  evaluator is not yet calibrated (REQ-066).
+- **Where the specification gave way:** the scripts' writer listed twelve
+  places where it was ambiguous or could not be implemented as written, and
+  implemented the most literal reading of each: vertices on a curve's chord
+  (P1, P13); merged vertices making zero-area triangles (P6); no canopy
+  circle in stage 1 (P1); the form of a schedule reference (T2); merged
+  interpolated triangles shorter than the gap limit (L8); re-hashing after
+  the last check (X2); what the protected hash leaves out (D0); which entity
+  types carry which level role (D2); the duplicates formula (C2); where
+  per-object lists go in the verdict (D6); what counts as a group in the
+  SketchUp file (L9); the model hash when there is no model.
+- **Still to do:** stage 2 and validation builds are not implemented in the
+  scripts, and the round cap counted development rounds.
+- **Assistant's reading:** the first graded round shows the gap the owner
+  suspected. Five rounds had been accepted on screenshots and counts, and
+  the first independent measurement found defects none of those showed.
+
+#### 23. The first round built against a verdict
+
+- **What prompted it:** the owner asked for the three faults confirmed in
+  round 5 to be fixed and a sixth round built and graded.
+- **How each fix travelled:** two of the three needed more than a change to
+  the pipeline. Leaving out what lies far from the site needed a
+  requirement (REQ-007), a rule in the specification, a check in the
+  scripts and a list in the scene file before the pipeline could be said to
+  be right. The label allowance became a contract field that both sides
+  read. Only the merge distance was a change to the pipeline alone, and
+  there the fault was a tolerance fixed in the code against the project's
+  own rule.
+- **The evaluator corrected the fix:** the first version of the off-site
+  rule listed only entities on layers in use. The new check counted 253
+  more, on an ignored layer, that the requirement also covers. The pipeline
+  was changed to list them.
+- **A fix that went too far:** to remove the last thin triangle the
+  assistant first thinned every line going into the terrain. That removed
+  the triangle and broke another criterion: 47 segments of a bank line were
+  no longer edges of the terrain. The thinning was cut back to the one
+  place that caused the triangle, a crossing point falling within a
+  millimetre of a line vertex, and both criteria then passed.
+- **Result:** round 6 has no criterion unmeasured. Passing for the first
+  time with a measurement behind them: every ground level lies on the
+  terrain (1,372 levels, no residual); 97.8% of contour length lies within
+  half a contour interval of the terrain, against 90% asked; no hole or
+  long triangle is unexplained; the interpolated ground is marked; the file
+  for SketchUp holds what the drawing holds and stays on the site.
+- **Still failing:** line points on curves, where the specification asks
+  for more than the chord tolerance allows (T-165); five small vegetation
+  outlines at the terrain's edge with kinks of 0.3 to 0.8 m, a fault not
+  seen before (T-169); and the check that the builder did not change the
+  protected folders, which fails by design while the framework itself is
+  being changed between rounds (T-168).
+- **Assistant's reading:** this is the loop the framework was designed
+  around, run for the first time: a verdict, changes made against it, and a
+  second verdict that shows what the changes did, including the one that
+  did harm.
+
+*Note, 28 December 2026: entry 23 records work done on 28 December, not
+19 December as the date heading above it suggests. Entries 20 to 22 are
+from 19 December.*
+
+### 28 December 2026
+
+#### 24. Every session starts from the shared copy
+
+- **What prompted it:** the owner asked that every session begin by pulling
+  `main` from GitHub, and that the project's instructions say so.
+- **What changed:** the instructions for the main session now put that
+  first, with two conditions the assistant added: unfinished local work is
+  reported and kept, never discarded to get to `main`; and if `main` cannot
+  be brought up to date cleanly the session stops and says so.
+- **Why it matters here:** this session had resumed nine days after its
+  last work, on a branch that was not yet merged, with the browser signed
+  out of GitHub so that no pull request could be opened.
 
 ## Themes
 

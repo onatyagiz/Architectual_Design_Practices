@@ -1,39 +1,57 @@
 ---
-spec_version: 0.2.0
-requirements_version: 0.2.0
+spec_version: 0.5.0
+requirements_version: 0.5.0
 status: draft
 ---
 
-# Evaluator specification: survey to SketchUp site model
+# Evaluator specification: survey to 3D site model
 
 This file is the only source of grading rules for the `site-model-evaluator`
 agent. Follow it as written. Where it is silent, the result is `unknown`, not
 a judgement call. Requirements are cited by ID from `specs/requirements.md`
 and are not restated here. Every tolerance and budget is read from the job
-contract at `jobs/<job-id>/contract.yaml`; this file contains none.
+contract, `contract.yaml` in the job folder; this file contains none.
 
-Status `draft` means: no audit script exists yet, no fixture has been run, and
-the thresholds have not been calibrated. Do not use this version on a real job
-until the fixture suite in "Calibration and regression fixtures" passes.
+The project is delivered in two stages. A stage 1 job delivers a 3D drawing,
+`model.dxf`. A stage 2 job delivers a SketchUp model, `model.skp`. Every
+criterion names the stages it is run on, and a criterion of the other stage
+takes no part in a verdict.
+
+Status `draft` means: no check script exists yet, no fixture has been run and
+the thresholds have not been calibrated. The stage 1 scripts are written from
+this file. The criteria that run on stage 2 alone are carried over from 0.2.0
+and cannot be run until the SketchUp side exists (T-201 to T-203 in
+`docs/tasks.md`).
 
 ## Purpose and scope
 
 ### What is graded
 
-One saved model, `jobs/<job-id>/round-<n>/build/model.skp`, measured against
-three external references: the survey file named by `survey.file`, read by the
-evaluator's own parser; the job contract; and the confirmed layer map named by
+One delivered model per round, measured against three external references:
+the survey file named by `survey.file`, read by the evaluator's own parser;
+the job contract; and the confirmed layer map named by
 `classification.layer_map`.
 
+| Job stage | Delivered model |
+|---|---|
+| 1 | `round-<n>/build/model.dxf`, a 3D drawing in the survey's units and coordinates |
+| 2 | `round-<n>/build/model.skp` |
+
+A stage 1 round also holds `round-<n>/build/model.dae`, the file SketchUp
+imports. It is graded by reading it and comparing it with the drawing (L9).
+
 The scene file and the build log are the builder's claims. They are used to
-join model objects to source entities and to read declarations. No criterion
-passes on either alone when the same quantity can be measured on the model.
+join model entities to source entities and to read declarations. No criterion
+passes on either alone when the same quantity can be measured on the
+delivered model.
 
 ### What is not graded
 
 - How the builder worked: its transcript, its reasoning, its code.
 - Whether the survey is correct. The survey is ground truth.
-- Appearance beyond the advisory screen in V1.
+- Appearance. Stage 1 has no image check; stage 2 has the advisory screen V1.
+- Whether SketchUp opens `model.dae`, and how it shows it (D-28). The
+  evaluator never starts SketchUp on a stage 1 job.
 - Anything `specs/requirements.md` lists as out of scope.
 - Requirements that cannot be observed in the evaluator's inputs. They are
   listed in "Requirements not evaluated on the model".
@@ -45,133 +63,233 @@ clause in the second column. A `pass` says nothing about that clause.
 
 | Requirement | Clause not covered | Why | Who checks it instead |
 |---|---|---|---|
+| REQ-007 | Entities inside block definitions; an entity for which the survey index holds no point (a hatch, for example) | The evaluator indexes model-space entities and judges distance from their points (D9) | Pipeline tests |
 | REQ-010 | Rule and confidence for entities that are not in a feature | The scene file records them for features only | Pipeline tests |
-| REQ-012 | Stop and ask when the ceiling is exceeded | The user's answer is not recorded anywhere | Orchestrator |
+| REQ-011 | That a person confirmed the mapping for this survey, and that a saved profile did not | T5 reads the layer map's `confirmed` flag; who set it is not recorded | Orchestrator |
+| REQ-012 | Stop and ask when the ceiling is exceeded | The user's answer is recorded only as the builder's claim in the build log | Orchestrator |
+| REQ-014 | Ignored entities listed by the builder | The scene file has no list for them; C3 counts them itself | Nobody yet |
+| REQ-015 | Reviewed before the terrain is built; that a level left out stands off the ground around it | The order is not observable, and the contract carries no distance for "stands off"; T8 reports each level's distance from the terrain | Pipeline tests |
+| REQ-016 | Which levels the review should have raised as questions; that a question did not stop the build | The contract carries no rule for a level the review cannot explain; a stopped build delivers no model | Pipeline tests |
 | REQ-024 | Decimation was needed; comparison with the undecimated mesh | The undecimated mesh is not saved; P2 compares the decimated mesh with the source levels | Pipeline tests |
-| REQ-025 | Contours re-joined at labels | Pipeline behaviour, not visible in the model | Pipeline tests |
-| REQ-031 | Wall thickness realised in geometry | No measurement rule holds for both centre-line and face-line placement | Nobody yet |
-| REQ-033 | Scaling from stem diameter | Not measurable on a 2D face-camera tree | Nobody yet |
-| REQ-061 | Contract existed and validated before the first build | The evaluator first runs after the build | Orchestrator (skill steps 1 and 3) |
-| REQ-063 | The evaluator read nothing else; the builder left protected paths alone | The evaluator cannot observe its own launch, and REQ-063 does not let it read the orchestrator's digest file | Orchestrator (skill step 5) |
-| REQ-067 | Parameters unchanged | X4 compares the digest the builder wrote in the scene file; the parameters themselves are not an input | Pipeline tests |
-| REQ-069 | Validated before the SketchUp build started | G1 validates the scene file after the build | Pipeline tests |
+| REQ-025 | Contours re-joined at labels; a level carried from a labelled piece to an unlabelled one | Pipeline behaviour; the evaluator gives an unlabelled piece no level | Pipeline tests |
+| REQ-026 | The builder's own report of the largest difference and its position | The build log has no schema and gives no position; P9 reports its own | Nobody yet |
+| REQ-028 | Beyond its marked levels a line lies on a terrain "built from everything else" | Would need a second build without the line; P5 measures only that it lies on the terrain | Pipeline tests |
+| REQ-031 | Wall thickness realised in geometry | The drawing shows a wall as upright faces on its line | Nobody yet |
+| REQ-033 | Stage 2: scaling from stem diameter | Not measurable on a 2D face-camera tree | Nobody yet |
+| REQ-035 | Stage 1: that a water body is a surface | The drawing holds its outline as a closed line; P8 measures its level | Nobody yet |
+| REQ-038 | Stage 1: an assumed thickness or width flagged in the drawing | A drawing entity carries no attribute; T2 reads the layer name, which speaks of heights only | Nobody yet |
+| REQ-039 | Coping heights written as labels on a shared label layer; the top beyond the first and last height | No rule recognises such labels yet (T-135, Q-03) | Nobody yet |
+| REQ-042 | Stage 2: how interpolated ground is marked in the SketchUp model | No rule exists; L8 runs on stage 1 | Stage 2 design |
+| REQ-057 | Where contours shape the terrain: that each point outside the listed kinds repairs a flat triangle | P13 bounds their number by the build log's count, a claim | Pipeline tests |
+| REQ-058 | That SketchUp opens the file, and how it shows the lines, the point crosses and the group names; that nothing in the round depends on SketchUp | The evaluator does not start SketchUp (D-28); L9 reads the file | The owner, on import; orchestrator |
+| REQ-061 | Contract existed and validated before the first build; change of fields other than tolerances | The evaluator first runs after the build; X1 reports other changes without failing | Orchestrator |
+| REQ-063 | The evaluator read nothing else; the builder left protected paths alone | The evaluator cannot observe its own launch, and may not read the orchestrator's digest file | Orchestrator |
+| REQ-067 | Parameters unchanged | X4 compares the digest the builder wrote in the scene file; the parameters are not an input | Pipeline tests |
+| REQ-069 | Validated before the drawing was written | G1 validates the scene file after the build | Pipeline tests |
 
 ## Inputs and independence
 
 ### Files the evaluator may read
 
-Paths are relative to `jobs/<job-id>/` unless they start at the repository
-root. This is the list in REQ-063 plus the evaluator's own rules and scripts.
+The evaluator is given the job folder as a path. It may lie outside the
+repository. `<job>` stands for it, and paths below are relative to it unless
+they start at the repository root. This is the list in REQ-063 plus the
+evaluator's own rules and scripts.
 
 | File | Used for |
 |---|---|
 | `contract.yaml` | Every threshold |
-| the file named by `classification.layer_map` | The expected class of each source entity |
+| the file named by `classification.layer_map` | The class of each source entity |
 | the file named by `survey.file`, and `survey.tree_schedule` when set | Ground truth |
 | `holdout.json` | Levels withheld from a validation build; written by `evaluator/select_holdout.py` |
 | `round-<n>/build/scene.json` | Joins and declarations (claims) |
-| `round-<n>/build/build-log.json` | Three listed facts (D4), as claims |
-| `round-<n>/build/model.skp` | The artefact under test; read once, to copy it |
+| `round-<n>/build/build-log.json` | The facts listed in D4, as claims |
+| `round-<n>/build/model.dxf` (stage 1) or `model.skp` (stage 2) | The artefact under test; read once, to copy it |
+| `round-<n>/build/model.dae` (stage 1) | The file for SketchUp; read in place by L9 and never opened in SketchUp |
 | `round-<k>/eval/` for k < n | The evaluator's own earlier verdicts and evidence |
 | `specs/evaluator-spec.md`, `contracts/schemas/`, `evaluator/` | Rules, schemas, scripts |
 
+`survey.file` is resolved against `<job>` with `\` and `/` both read as
+separators.
+
 ### Files the evaluator must not read
 
-The builder's transcript or reply; `pipeline/` and `sketchup/`; earlier
-rounds' `build/` folders; `protected.sha256`; anything else not in the table.
-If a script needs a file that is not in the table, the criterion is `unknown`.
-Do not substitute another file.
+The builder's transcript or reply; `pipeline/` and `sketchup/`; `params.yaml`,
+`layer-map.proposed.yaml` and any other file in `<job>` or in a `build/`
+folder that the table does not name; earlier rounds' `build/` folders;
+`protected.sha256`. If a script needs a file that is not in the table, the
+criterion is `unknown`. Do not substitute another file.
+
+The evaluator's scripts use ezdxf, numpy, scipy, shapely, PyYAML and
+jsonschema. They never import the pipeline package (`survey2scene`) and never
+run a pipeline command to obtain a measurement.
 
 ### Hashed working copy
 
-1. Copy `round-<n>/build/model.skp` to `round-<n>/eval/model.skp`.
-2. Record the SHA-256 of both in `evidence/inputs.json`. The value for the
-   copy is `model_sha256` in the verdict.
-3. Open only the copy. No script saves it. The in-application audit runs
-   inside one operation that is aborted, and records `Model#modified?`.
+1. Copy the delivered model to `round-<n>/eval/` under the same file name.
+2. Record the SHA-256 of both files in `evidence/inputs.json`. The value for
+   the copy is `model_sha256` in the verdict.
+3. Open only the copy. No script writes to it. In stage 2 the
+   in-application audit runs inside one operation that is aborted, and
+   records `Model#modified?`.
 4. After the last check, hash both files again. X2 compares the values.
 
-A repeat evaluation of the same round (after an `ESCALATE` caused by the
-evaluator's environment) replaces everything in `round-<n>/eval/`.
+A repeat evaluation of the same round replaces everything in
+`round-<n>/eval/`.
 
 ### How the orchestrator checks the builder's boundary
 
-Before round one the `survey-to-3d` skill writes a digest of `evaluator/`,
-`specs/`, `contracts/` and the job contract to `protected.sha256`. It
-recomputes the digest after every builder run and voids the round when it
-differs. The evaluator does not read that file. It keeps its own record:
+Before round one the orchestrator writes a digest of `evaluator/`, `specs/`,
+`contracts/` and the job contract to `<job>/protected.sha256`. It recomputes
+the digest after every builder run and voids the round when it differs. The
+evaluator does not read that file. It keeps its own record:
 `evaluator/checks/prepare_inputs.py` writes a digest of the same three folders
-and the contract hash to `evidence/inputs.json` each round, and X1 and X2
-compare them with round 1.
+and hashes of the contract to `evidence/inputs.json` each round, and X1 and X2
+compare them with the baseline round (D0). After the owner changes the rules
+on purpose, the orchestrator has the baseline round evaluated again, which
+replaces its record.
 
 ### Build kind and round
 
 The orchestrator gives the round number `n` and the build kind (`validation`
-or `delivery`). X3 checks that the scene file states the same kind, and X4
-checks that a delivery build follows a validation round that passed.
+or `delivery`). X3 checks that the scene file states the same kind. A job
+whose `validation.holdout_fraction` is zero has no validation build: every
+round is a delivery build ("Gate logic").
 
 ## Evidence pipeline
 
-All output goes to `jobs/<job-id>/round-<n>/eval/`. Evidence paths in this
-file are relative to that folder. Every script records its command line in
-its output file.
+All output goes to `<job>/round-<n>/eval/`. Evidence paths in this file are
+relative to that folder.
 
 ### Inspection routes
 
-| Route | What it is | Used by |
-|---|---|---|
-| A. In-application audit | `evaluator/checks/audit_model.rb`, run inside desktop SketchUp on the copy, read-only. Reports what SketchUp says (solid test, tags, definitions, attributes, units) and dumps geometry | Every criterion that measures the model |
-| B. Exported mesh, checked outside | `evidence/mesh/model.obj`, written by the audit script from its geometry dump, checked with trimesh and val3dity | L1, L2, L3, L4 |
-| C. Fixed-camera images | `evaluator/checks/capture_views.rb`, after the audit | V1 only |
+| Route | Stage | What it is | Used by |
+|---|---|---|---|
+| D. Drawing read outside any CAD program | 1 | `evaluator/checks/read_model.py` reads the copy of `model.dxf` with ezdxf | Every stage 1 criterion that measures the model |
+| E. File for SketchUp read as XML | 1 | `evaluator/checks/check_dae.py` reads `build/model.dae` without SketchUp | L9 only |
+| A. In-application audit | 2 | `evaluator/checks/audit_model.rb`, run inside desktop SketchUp on the copy, read-only | Every stage 2 criterion that measures the model |
+| B. Exported mesh, checked outside | 2 | `evidence/mesh/model.obj`, written by the audit script, checked with trimesh and val3dity | L1, L2, L3, L4 |
+| C. Fixed-camera images | 2 | `evaluator/checks/capture_views.rb`, after the audit | V1 only |
 
-Route B uses a mesh written by the evaluator's script, not SketchUp's OBJ
-exporter, because it is not known whether the native exporter keeps group
-names (see Open questions).
+Stage 1 makes no image and never starts SketchUp.
+
+### Running the scripts
+
+Every script is run from the repository root with the interpreter of the
+repository's `.venv`:
+
+```
+<python> evaluator/checks/<script>.py --job <job> --round <n> --kind <validation|delivery>
+```
+
+A script exits 0 when it wrote its evidence file, whatever the results, and 1
+otherwise. Shared code (D1, D5, D6, D7, D9, and the reading of the three
+preparatory files) lives in `evaluator/checks/common.py`.
+
+| Script | Stage | Reads | Writes | Decides |
+|---|---|---|---|---|
+| `prepare_inputs.py` | 1, 2 | contract, schemas, `build/`, the three protected folders | the model copy, `evidence/inputs.json` | nothing |
+| `survey_index.py` | 1, 2 | contract, layer map, survey | `evidence/survey_index.json` | nothing |
+| `read_model.py` | 1 | model copy, `scene.json`, `inputs.json` | `evidence/model.json` | nothing |
+| `check_process.py` | 1, 2 | `inputs.json` of this round, of the baseline round and of round n − 1; verdict of round n − 1; scene; `holdout.json`; survey index | `evidence/process.json` | X1, X2, X3, X4 |
+| `check_intake.py` | 1, 2 | contract, scene, build log, the three preparatory files | `evidence/intake.json` | G1, G2, G3, G4, G5, G6 |
+| `check_completeness.py` | 1, 2 | contract, scene, survey index, model, `intake.json` | `evidence/completeness.json` | C1, C2, C3 |
+| `check_drawing.py` | 1 | contract, scene, survey index, model | `evidence/drawing.json` | L7, T6, M1 |
+| `check_review.py` | 1 | contract, scene, build log, survey index, model | `evidence/review.json` | T8 |
+| `check_terrain.py` | 1, 2 | contract, layer map, scene, build log, `holdout.json`, survey index, model, `intake.json`, `process.json`, `review.json` | `evidence/terrain.json` | P2, P3, P4, P6, P9, P10, P13, L8, T5 |
+| `check_features.py` | 1, 2 | contract, scene, build log, survey index, model, `completeness.json`, `terrain.json` | `evidence/features.json` | P1, P5, P7, P8, P11, P12, T2, T7 |
+| `check_dae.py` | 1 | contract, scene, `build/model.dae`, model | `evidence/dae.json` | L9 |
+| `audit_model.rb`, `capture_views.rb` | 2 | model copy | `evidence/model_audit.json`, `evidence/mesh/model.obj`, `evidence/images/` | nothing |
+| `check_solids.py` | 2 | audit, mesh | `evidence/solids.json` | L1, L2, L3, L4 |
+| `check_structure.py` | 2 | contract, scene, audit | `evidence/structure.json` | L5, L6, T1, T3, T4, and M1 in stage 2 |
+| `evaluator/gate.py` | 1, 2 | every evidence file | `verdict.json` | the verdict |
+
+A check reads another check's evidence file only where its Method names that
+criterion's result. Everything else it computes from the three preparatory
+files.
 
 ### Order of checks
 
 Run every step even when an earlier one fails, so that one round returns all
 findings. A step whose input is missing writes `unknown` results.
 
-1. `evaluator/checks/prepare_inputs.py`: copy and hash the model; hash the
-   contract and the protected folders; validate `contract.yaml` and
-   `scene.json` against their schemas; store the scene snapshot X4 needs
-   (`pipeline_parameters_sha256`, `terrain.decimated`, and for each feature
-   its `id`, `class`, `source.handles`, `dimensions` and `geometry.points`).
-   Writes `evidence/inputs.json`.
-2. `evaluator/checks/survey_index.py` (D2). Writes
-   `evidence/survey_index.json`.
-3. `evaluator/checks/audit_model.rb` in SketchUp (D3). Writes
-   `evidence/model_audit.json` and `evidence/mesh/model.obj`.
-4. `evaluator/checks/capture_views.rb` in SketchUp. Writes
-   `evidence/images/`.
-5. The Python checks under `evaluator/checks/`, in this order:
-   `check_process.py`, `check_intake.py`, `check_completeness.py`,
-   `check_terrain.py`, `check_positions.py`, `check_grounding.py`,
-   `check_solids.py`, `check_structure.py`, `check_dimensions.py`,
-   `check_budget.py`.
-6. The visual screen (V1). Writes `evidence/visual_review.json`.
-7. `evaluator/gate.py`: re-hash the model files, apply "Gate logic", write
+1. `prepare_inputs.py`: decide the stage (D0); copy and hash the model; hash
+   the contract and the protected folders; validate `contract.yaml` and
+   `scene.json` against their schemas; store the scene snapshot X4 needs.
+2. `survey_index.py` (D2).
+3. Stage 1: `read_model.py` (D3). Stage 2: `audit_model.rb`, then
+   `capture_views.rb`, in SketchUp (D3).
+4. `check_process.py`, `check_intake.py`, `check_completeness.py`,
+   `check_drawing.py` (stage 1), `check_review.py` (stage 1),
+   `check_terrain.py`, `check_features.py`, `check_dae.py` (stage 1), in
+   this order. `check_review.py` runs before `check_terrain.py` because P2
+   reads its result. Stage 2 adds `check_solids.py` and `check_structure.py`, then
+   the visual screen V1.
+5. `evaluator/gate.py`: re-hash the model files, apply "Gate logic", write
    `verdict.json`, validate it against the verdict schema.
 
-### When two routes disagree
+### When two sources disagree
 
-L1 and L3 are measured on routes A and B. An object passes only when both
-routes pass it. When they disagree the object fails, it is listed in
-`evidence/solids.json` under `route_disagreement`, and the feedback names the
-route that failed. Do not choose the route that passes. An image never
-changes a code result.
+- The drawing and the scene file: the drawing is measured. L7 records the
+  difference.
+- The build log and a measurement: the measurement decides. The criterion
+  that reads the log value says whether the difference fails it.
+- Stage 2, routes A and B (L1 and L3): an object passes only when both
+  routes pass it. When they disagree the object fails and is listed in
+  `evidence/solids.json` under `route_disagreement`. Do not choose the route
+  that passes. An image never changes a code result.
+
+### D0. Job, stage and baseline round
+
+- The job's stage is the contract's `stage` (1 or 2). Where a contract
+  written before the field existed lacks it, the stage is 2 when
+  `round-<n>/build/model.skp` exists and 1 otherwise.
+- The delivered model is `round-<n>/build/model.dxf` in stage 1 and
+  `round-<n>/build/model.skp` in stage 2.
+- The baseline round `b` is the lowest round of the job that has
+  `eval/evidence/inputs.json`. It is `n` itself in the first round evaluated.
+
+`evidence/inputs.json` holds: `job_id`, `stage`, `round`, `build_kind`,
+`baseline_round`; `files_present` (scene, build log, model, layer map, survey,
+holdout); `model_file`, `model_sha256_build`, `model_sha256_copy` and, written
+by the gate, the two hashes taken after the last check; `survey_sha256`;
+`contract_sha256` and `contract_sections_sha256` (one SHA-256 per top-level
+key, over its value written as JSON with sorted keys and no white space);
+`protected_digest` and `protected_files` (path and SHA-256 of every file
+under `evaluator/`, `specs/`, `contracts/`); `schema_errors` for the contract
+and for the scene file; and `scene_snapshot` (`pipeline_parameters_sha256`,
+`terrain.decimated`, and for each feature its `id`, `class`, `source.handles`,
+`dimensions` and `geometry.points`).
+
+| `inputs.json` field | Read by |
+|---|---|
+| `stage`, model hashes, `protected_digest`, `protected_files` | X2, the gate |
+| `contract_sections_sha256`, `schema_errors.contract` | X1 |
+| `schema_errors.scene`, `survey_sha256` | G1 |
+| `scene_snapshot`, `contract_sha256` | X4 |
+| `files_present` | every check, for the common unknowns of D6 |
 
 ### D1. Frames and units
 
-- Evidence files are in metres.
-- Survey frame: DXF coordinates multiplied by the drawing-unit factor.
-- Model frame: SketchUp world coordinates converted from inches to metres.
-- Survey coordinate = model coordinate + scene `origin_offset`, in X, Y, Z.
-- "Plan distance" is distance in X and Y only.
+- Evidence files are in metres, in the survey frame.
+- Unit factors, in metres per unit: m 1, mm 0.001, cm 0.01, ft 0.3048,
+  in 0.0254.
 - Drawing unit: `survey.drawing_units` when it is not null; otherwise the DXF
-  header variable `$INSUNITS` when it is 1 (in), 2 (ft), 4 (mm), 5 (cm) or
-  6 (m); otherwise undetermined.
+  header variable `$INSUNITS` of the survey when it is 1 (in), 2 (ft),
+  4 (mm), 5 (cm) or 6 (m); otherwise undetermined.
+- Written unit: `survey.written_units` when it is not null; otherwise `m`
+  when the drawing unit is `m`; otherwise undetermined.
+- Survey frame: survey coordinates, and levels held in geometry or in an
+  elevation property, multiplied by the drawing-unit factor. A level or
+  dimension read from text or from a block attribute is multiplied by the
+  written-unit factor.
+- Scene frame: scene coordinates plus scene `origin_offset`, in X, Y and Z,
+  give the survey frame.
+- Model frame, stage 1: coordinates of `model.dxf` multiplied by the
+  drawing-unit factor are in the survey frame, with no offset (REQ-056).
+  Stage 2: SketchUp world coordinates converted from inches to metres, plus
+  scene `origin_offset`.
+- "Plan distance" is distance in X and Y only.
 
 ### D2. Survey index
 
@@ -180,137 +298,257 @@ reads `scene.json`. A DWG is first converted to DXF into `eval/` by the
 evaluator's own converter call. A PDF cannot be indexed in this version.
 
 For every model-space entity (an INSERT is one entity; entities inside block
-definitions are not indexed) it records:
+definitions are not indexed) `entities` records:
 
-- `handle`, DXF type, layer, block name, text content, attributes.
-- `geometry_bearing`: true for LINE, LWPOLYLINE, POLYLINE, CIRCLE, ARC,
-  ELLIPSE, SPLINE, POINT, INSERT, 3DFACE, SOLID and HATCH; false otherwise.
-- Defining vertices in the survey frame: LINE end points; polyline vertices
-  (bulges kept); CIRCLE, ARC and ELLIPSE centre; SPLINE start and end;
-  POINT and INSERT position; 3DFACE and SOLID corners; HATCH boundary
-  vertices. The true curve of each entity is kept for distance tests.
+- `handle`, `type`, `layer`, `block`, `text`, `attributes`.
 - `derived_class`: the confirmed layer map's `block_rules`, then its `rules`,
-  applied in file order; the first match wins. Names are compared upper-cased
-  with spaces and underscores replaced by `-`. `exact` matches the whole
-  name, `prefix` the start, `keyword` any substring. The result is a class
-  named in the layer map, or `unresolved`. The evaluator does not apply
-  `geometric_heuristics`.
+  applied in file order; the first match wins. A rule's names are its
+  `layers`, `names` or `any` list. Names are compared upper-cased with spaces
+  and underscores replaced by `-`. `exact` matches the whole name, `prefix`
+  the start, `keyword` any substring. The result is a class named in the
+  layer map (the feature classes of D4, `contour_major`, `contour_minor`,
+  `spot_level`, `top_level`, `level_layer`, `breakline`, `note`, `ignore`),
+  or `unresolved`. The evaluator does not apply `geometric_heuristics`.
+- `trace`: the plan path of a LINE, LWPOLYLINE, POLYLINE, ARC, CIRCLE,
+  ELLIPSE or SPLINE, with every curved part flattened to a sag of at most
+  `tolerances.horizontal_m`, and `closed` (the entity's closed flag, or first
+  and last trace point within `tolerances.horizontal_m`). Distances "to a
+  trace" are plan distances to this path.
+- `corners`: the points a model must reproduce exactly: LINE end points,
+  LWPOLYLINE and POLYLINE vertices, the end points of an ARC and of an open
+  ELLIPSE or SPLINE, and the position of a POINT or INSERT, each with the Z
+  the geometry carries. `curve_points`: the trace points that are not
+  corners. A CIRCLE also records `centre` and `radius`.
+- `usable`: true when the entity's type is one its derived class is built
+  from:
 
-| Class group | Classes |
+| Derived class | Entity types it is built from |
 |---|---|
-| Terrain input | `contour_major`, `contour_minor`, `spot_level`, `breakline` |
-| Feature | `building`, `wall`, `retaining_wall`, `fence`, `hedge`, `tree`, `road`, `kerb`, `paving`, `water`, `boundary`, `service` |
-| Solid | `building`, `wall`, `retaining_wall` |
-| Thick | `wall`, `retaining_wall`, `fence` (dimension `thickness`); `hedge`, `kerb` (dimension `width`) |
-| Stitched | `building`, `wall`, `retaining_wall`, `road`, `kerb`, `paving` |
-| Placed | `tree`, `fence`, `hedge`, `service`, and `boundary` (see Open questions) |
+| `building`, `water` | LWPOLYLINE, POLYLINE, CIRCLE, ELLIPSE, SPLINE with a closed trace |
+| `wall`, `retaining_wall`, `fence`, `hedge`, `kerb`, `road`, `paving`, `step`, `bank`, `boundary` | LINE, LWPOLYLINE, POLYLINE, ARC, CIRCLE, ELLIPSE, SPLINE |
+| `tree`, `service` | INSERT, POINT, CIRCLE |
+| `draped` | the line types of the row above, POINT, INSERT |
 
-Levels. The index lists each level it recovers from a terrain-input entity as
-`{handle, kind, x, y, z, encoding}`, trying these encodings in order:
+`building_outlines` lists the closed trace of every usable `building` entity.
+
+Levels. `levels` lists each level as `{handle, text_handle, role, kind,
+layer, x, y, z, encoding}`. `role` follows the derived class: `ground` for
+`spot_level` and `breakline`; `contour` for `contour_major` and
+`contour_minor`; `top` for `top_level`; `ignored` for `ignore`. `kind` is
+`spot`, `contour_vertex` or `breakline_vertex`. A value of exactly zero is
+not a level. Encodings are tried in this order:
 
 - `3d-geometry`: a vertex or position with Z not equal to zero.
 - `elevation-property`: an LWPOLYLINE or 2D POLYLINE with a non-zero
   elevation; every vertex takes it.
 - `block-attribute`: an INSERT with exactly one attribute whose tag,
   upper-cased, is ELEV, ELEVATION, LEVEL, LVL, Z or HEIGHT and whose value is
-  a decimal number; or, when no tag matches, exactly one attribute with a
-  decimal value. More than one candidate gives no level.
-- `text`: a TEXT or MTEXT of derived class `spot_level` whose content,
-  stripped of white space, matches `^[+-]?[0-9]+\.[0-9]+$`, paired with a
-  POINT, INSERT or CIRCLE of derived class `spot_level` when each is the
-  other's nearest candidate in plan.
+  a number; or, when no tag matches, exactly one attribute with a decimal
+  value. More than one candidate gives no level.
+- `text`, for a marker: a marker is a POINT, INSERT or CIRCLE with no level
+  from the encodings above. A level text is a TEXT or MTEXT of the same
+  derived class whose content, stripped of white space, matches
+  `^[+-]?[0-9]+\.[0-9]+$`. The distance between them is the plan distance
+  from the marker to the text's insertion point, or to its alignment point
+  when it has one and that is nearer. Pairing runs twice: among the markers
+  and texts of one layer, then among those still unpaired of one derived
+  class. Each time, a marker and a text are paired when each is the other's
+  nearest candidate. The level carries the marker's handle and position and
+  the text's value; `text_handle` names the text.
+- `text`, for a contour: a contour entity with no level from its geometry
+  takes one from labels. A label is a TEXT or MTEXT of derived class
+  `contour_major` or `contour_minor` whose content, stripped of white space,
+  matches `^[+-]?[0-9]+(\.[0-9]+)?$`. Each label goes to the contour without
+  a geometric level whose trace is nearest to its insertion point. A contour
+  takes its labels' value when they agree within `tolerances.level_match_m`.
 
-`kind` is `spot`, `contour_vertex` or `breakline_vertex`. `encodings` is the
-set of encodings that produced a level.
+The index also lists `unpaired_markers`, `unpaired_texts`,
+`contours_conflicting_labels` and `contours_without_level`; none of them has
+a level. `encodings` is the set of encodings among the levels of role
+`ground` and `contour`.
 
-### D3. Model audit
+The ground levels are the levels of role `ground`, together with the levels
+of role `contour` when `survey.contours_use` is absent or `build`.
 
-`evaluator/checks/audit_model.rb` writes `evidence/model_audit.json` with:
+| `survey_index.json` field | Read by |
+|---|---|
+| `entities` (class, usable, trace, corners) | C1, C2, C3, P1, P8, P11, P12, P13, T2, T6 |
+| `levels`, ground levels | G1, G2, G4, G5, P2, P3, P4, P9, P10, P11, P12, P13, L7, T5, T7, X3 |
+| `building_outlines` | P2, P10, P12 |
+| `encodings`, the unpaired and unlabelled lists | G1, G4 |
 
-- SketchUp version, the model's length unit, the CRS record (EPSG code and
-  base point) when the version exposes `Model#crs_location`, the path of the
-  opened file, and `Model#modified?` at the end of the audit.
-- Root: counts of loose edges, loose faces and other loose entities.
-- Tags, materials and definitions, each with a use count.
-- `terrain`: every top-level group or component instance whose tag is
-  `class_tags.terrain`.
-- `features`: every group or component instance, at any depth, that carries
-  an attribute dictionary named `survey_source`.
-- `unattributed`: every other group or component instance that is not an
-  ancestor of a feature or of the terrain.
-- For each of those: entity kind (group or component instance), name, tag,
-  definition name, instance origin, attributes, the SketchUp solid test
-  (`ComponentDefinition#manifold?`, or `null` when the version lacks it), and
-  its geometry in the model frame: vertices, edges, and faces with outer
-  loop, inner loops, front-face normal and the triangulation from
-  `Face#mesh`.
-- Expanded totals: faces, edges, and component instances (groups excluded),
-  counting definition geometry once per instance.
+### D3. Model reading
 
-`evidence/mesh/model.obj` holds one `o` object per feature (named by
-`feature_id`) and one per terrain entity, in the model frame, each face wound
-counter-clockwise when seen from its SketchUp front side.
+Stage 1. `evaluator/checks/read_model.py` reads the copy of `model.dxf` and
+writes `evidence/model.json`:
 
-### D4. Joins, `survey_source` and the build log
+- `insunits` (the drawing's `$INSUNITS`), `dxf_version`, and `by_layer`
+  (entity counts by layer and type).
+- `entities`, in file order: `{i, type, layer, layer_class, assumed,
+  vertices, closed, feature_id, belongs_to, class_match}`. Coordinates are
+  multiplied by the drawing-unit factor (D1). A 3DFACE lists its corners in
+  stored order, dropping a corner equal to the one before it. A POLYLINE
+  lists its vertices and its closed flag. A POINT lists its location. Any
+  other type has `unsupported` true and no vertices.
+- Layer class. A layer name is read upper-cased. `3D-TERRAIN` holds surveyed
+  terrain and `3D-TERRAIN-INTERPOLATED` holds interpolated terrain; both
+  have layer class `terrain`. `3D-TOP-LEVELS` has layer class `top_levels`.
+  Any other name has layer class k when it is `3D-` followed by the name of
+  feature class k, upper-cased with `-` for `_`, and then ends or continues
+  with `-`; when two classes fit, the longer name wins. A name that fits
+  none has no layer class. `assumed` is true when the rest of the name
+  contains `ASSUMED`.
+- `terrain`: `vertices` (corners of the faces on the two terrain layers,
+  merged when within `tolerances.horizontal_m` in plan and
+  `tolerances.level_match_m` in Z); `triangles` (`[a, b, c]` in stored order,
+  with `interpolated` true on `3D-TERRAIN-INTERPOLATED`, and the entity
+  index); `not_triangles` (entities on a terrain layer that are not a 3DFACE
+  with three distinct corners).
+- Belonging. An entity with a layer class other than `terrain` belongs to a
+  scene feature f when their kinds agree (a POINT with a feature of geometry
+  type `point`; any other entity with a `polyline` or `polygon` feature) and
+  every vertex of the entity lies within `tolerances.horizontal_m`, in plan,
+  of f's path: the polyline through scene `geometry.points` plus
+  `origin_offset`, closed for a `polygon`. An entity can belong to several
+  features, because surveys hold lines drawn twice. `belongs_to` lists them.
+  `feature_id` is the first in this order: class equal to the layer class,
+  then lowest `id`. `class_match` says whether that class equals the layer
+  class. An entity of layer class `top_levels` is matched instead to a scene
+  `top_levels` point.
+- `features`: for each scene feature f, `E(f)`: the entities that belong to
+  f and whose layer class is f's class, together with the entities that
+  belong to f and to no feature whose class is their layer class. The second
+  kind is drawn on the wrong layer: its geometry is still measured as f's,
+  and T6 alone reports the layer.
+- `faces_total`: the number of 3DFACE entities, and the same by layer class.
 
-A model feature is joined to a scene feature by `feature_id` and to source
-entities by `handles`. Neither the `survey_source` dictionary nor the build
-log has a schema, so the key names below are proposals of this spec (see Open
-questions).
+Two points match when they are within `tolerances.horizontal_m` in plan and
+`tolerances.level_match_m` in Z.
 
-| `survey_source` key | Type | Content |
-|---|---|---|
-| `feature_id` | string | The scene feature's `id` |
-| `handles` | array of strings | Source DXF handles |
-| `layer` | string | Source layer |
-| `class` | string | A feature class of D2 |
-| `rule` | string | The classification rule that matched |
-| `dimensions` | JSON text | The scene feature's `dimensions` object, unchanged: names `height`, `thickness`, `width`, `crown_diameter`, `stem_diameter`, `water_level`; each with `value` in metres, `provenance` and `source` |
+Realised. A scene segment of f joins two consecutive scene points with
+different plan positions, and for a `polygon` the last point to the first.
+It is realised when E(f) holds, for an upright class (D4), a 3DFACE with
+both points among its corners, and for any other class a POLYLINE in which
+the two points are consecutive vertices (the closing segment of a closed
+POLYLINE counts). A `point` feature is realised by a POINT in E(f) that
+matches its scene point.
 
-| `build-log.json` key | Type | Read by |
-|---|---|---|
-| `degraded` | boolean | G3 |
-| `assumed_dimensions` | array of `<feature_id>:<dimension>` | T2 |
+Stage 2. `evaluator/checks/audit_model.rb` writes `evidence/model_audit.json`
+(SketchUp version, length unit, CRS record, `Model#modified?`; loose root
+geometry; tags, materials and definitions with use counts; the terrain
+entities tagged `class_tags.terrain`; every group or component instance with
+a `survey_source` dictionary; every other group or instance; for each its
+kind, name, tag, definition, origin, attributes, SketchUp solid test and
+geometry; expanded totals of faces, edges and component instances) and
+`evidence/mesh/model.obj` (one object per feature and per terrain entity,
+faces wound counter-clockwise seen from the front). The terrain triangles and
+the features' vertices are also written as `evidence/model.json`, with E(f)
+given by `survey_source` `feature_id`.
+
+### D4. Classes, joins and the build log
+
+| Class group | Classes |
+|---|---|
+| Feature | `building`, `wall`, `retaining_wall`, `fence`, `hedge`, `tree`, `road`, `kerb`, `paving`, `water`, `boundary`, `service`, `step`, `bank`, `draped` |
+| Fixed-line | `building`, `road`, `paving`, `step`, `bank` |
+| Upright | `wall`, `retaining_wall`, `fence`, `hedge` |
+| Not extruded in stage 1 | `kerb`, `road`, `paving`, `step`, `bank`, `boundary`, `service`, `tree`, `draped` |
+| Stitched | `building`, `road`, `paving`, `step`, `bank`, `retaining_wall` |
+| Placed | `wall`, `kerb`, `fence`, `hedge`, `tree`, `service`, `draped`, and `boundary` (see Open questions) |
+| Solid (stage 2) | `wall`, `retaining_wall` |
+
+A scene feature claims the source entities in its `source.handles`. A source
+entity is found when it is usable, a scene feature of its derived class
+claims it, and E(f) of that feature is not empty.
+
+The build log has no schema. The evaluator reads these keys and no others.
+An absent key counts as false or zero.
+
+| `build-log.json` key | Read by |
+|---|---|
+| `degraded` | G3 |
+| `assumed_dimensions`: array of `<feature_id>:<dimension>` | T2 |
+| in the entry of `stages` whose `stage` is `terrain`: `repair_points` | P13 |
+| in the same entry: `interpolated_triangles`, `interpolated_area_m2` | L8 |
+| `survey_review.decided`: array of `{decision, basis, handles}` | T8 |
+| `survey_review.questions`: array of `{question, default, handles}` | T8 |
+| in the entry of `stages` whose `stage` is `levels`: `not_ground`, `questions` | T8, reported only |
 
 | Class | Dimension and its contract default |
 |---|---|
-| `building` | `height`: `defaults.building_height_m` |
 | `wall`, `retaining_wall` | `height`: `defaults.wall_height_m`; `thickness`: `defaults.wall_thickness_m` |
 | `fence` | `height`: `defaults.fence_height_m`; `thickness`: `defaults.fence_thickness_m` |
 | `hedge` | `height`: `defaults.hedge_height_m`; `width`: `defaults.hedge_width_m` |
 | `kerb` | `width`: `defaults.kerb_width_m` |
 | `tree` | `height`: `defaults.tree_height_m`; `crown_diameter`: `defaults.tree_crown_diameter_m` |
 
-### D5. Terrain sampling
+Stage 2 joins a model feature to its scene feature and source entities
+through its `survey_source` dictionary. Its keys are a proposal of this
+file: `feature_id`, `handles`, `layer`, `class`, `rule`, and `dimensions`
+(the scene feature's `dimensions` object as JSON text).
 
-`zT(x, y)` is the elevation of the audit's terrain mesh at a plan position in
-the model frame: the value of the plane of the terrain face whose plan
-projection contains the point, boundary included within
-`tolerances.horizontal_m`. When several faces contain the point, the mean of
-their values is used. When none does, the result is `outside`. `zT` is
-defined only when P6 passes.
+### D5. Terrain sampling and topology
 
-A "plan cluster" of a feature is the set of its model vertices within
-`tolerances.horizontal_m` of each other in plan. Its "base vertex" is its
-lowest vertex. A "base edge" joins two base vertices.
+`zT(x, y)` is the elevation of the model's terrain at a plan position: the
+value of the plane of the terrain triangle whose plan projection contains
+the point, boundary included within `tolerances.horizontal_m`. When several
+triangles contain the point, the mean of their values is used. When none
+does, the result is `outside`. `zT` is defined only when P6 passes.
 
-A segment ab is "matched in the terrain within d" when the terrain mesh has a
-chain of edges from a terrain vertex within d of a to one within d of b, and
-every vertex of the chain lies within d of segment ab. Distances are in 3D.
-The terrain may divide the segment into several edges.
+The drape points of a plan path are its own vertices and every point where
+it crosses a terrain edge in plan, each with its zT, in order along the
+path.
+
+A plan cluster of a feature is the set of vertices of E(f) within
+`tolerances.horizontal_m` of each other in plan. Its base vertex is its
+lowest vertex. A base segment joins two base vertices that are consecutive
+corners of one entity.
+
+A segment ab is matched in the terrain within d when the terrain has a chain
+of edges from a terrain vertex within d of a to one within d of b, and every
+vertex of the chain lies within d of segment ab. Distances are in 3D. The
+terrain may divide the segment into several edges.
+
+Topology. A terrain edge joins two corners of a terrain triangle. A boundary
+edge belongs to exactly one triangle. Followed in the corner order of their
+triangles, boundary edges form closed loops. Where several boundary edges
+start at one vertex, the loop continues with the one in the same fan of
+edge-sharing triangles around that vertex as the edge it arrived by. A loop
+with a negative signed
+plan area is a hole; any other loop is an outer loop. A boundary edge of an
+outer loop is an outer edge, unless both its ends lie within
+`tolerances.horizontal_m` of the trace of one building outline. A triangle
+is long when one of its sides is longer in plan than g =
+`terrain.max_level_gap_m`. A long triangle is open when it has an outer
+edge, or shares an edge with an open long triangle. Where the contract has
+no `terrain.max_level_gap_m`, every criterion whose Method uses g is
+`unknown` with cause `undecidable`.
+
+The survey's own gap model gives figures that are reported and never decide.
+It is the Delaunay triangulation of the plan positions of P2's deciding
+set, computed about their median position, with long and open defined as
+above and the hull edges as outer edges. Its gap region is the union of its
+long triangles that are not open. Its surveyed region is the union of all
+its triangles that are not open.
 
 ### D6. Result records and common rules
 
-Every check writes, for each criterion it decides, a record with `id`,
-`status`, `measured`, `threshold`, `affected`, and for `unknown` a
-`reason_unknown` sentence and an `unknown_cause`. `measured` holds a total, a
-breakdown `by_class`, a breakdown `by_object` (feature ID or source handle),
-and the sample size `n` beside every statistic.
+Every check writes one file of the form `{script, command, spec_version,
+stage, results, details}`. `results` has one record per criterion the script
+decides: `id`, `status`, `measured`, `threshold`, `affected`, `feedback`, and
+for `unknown` a `reason_unknown` sentence and an `unknown_cause`. `details`
+holds, per criterion, the full lists behind the record.
 
+- `measured` holds every count and statistic the Method names, under the
+  name the Method writes in code style, in total, `by_class` and `by_object`,
+  with the sample size `n` beside every statistic.
+- An object is named `<class>:<feature_id>`, `handle:<handle>`,
+  `entity:<i>` (a drawing entity) or `triangle:<i>`.
 - `pass` or `fail` needs the evidence file to exist.
 - `not_applicable` is used only as a criterion's "Not applicable when" says.
-- When some objects could not be measured: `fail` if a measured object fails;
-  otherwise `unknown`.
+- An object a Method leaves out by rule is not an object that could not be
+  measured. When some objects could not be measured: `fail` if a measured
+  object fails; otherwise `unknown`.
 - A threshold is compared exactly as written. A value that misses it by any
   amount fails.
 
@@ -319,11 +557,67 @@ cause; "Unknown when" lists only what a criterion adds.
 
 | Case | `unknown_cause` |
 |---|---|
-| `scene.json`, `build-log.json` or `model.skp` is missing or unusable when the Method reads it, or a `survey_source` record cannot be parsed | `builder-input` |
+| `scene.json`, `build-log.json` or the delivered model is missing or unusable when the Method reads it | `builder-input` |
 | The contract, the survey file, the layer map, the tree schedule or `holdout.json` is missing or unreadable when the Method reads it | `undecidable` |
 | The Method uses the survey index and the drawing unit is undetermined or the input is a PDF | `undecidable` |
-| A script, SketchUp, a converter or a tool the Method names cannot run, or the evidence file is absent | `evaluator-environment` |
+| The Method uses a level or dimension read from text or attributes and the written unit is undetermined | `undecidable` |
+| The Method reads an optional contract field that it cannot do without and the contract lacks it | `undecidable` |
+| A script, a converter, SketchUp or a tool the Method names cannot run, or the evidence file is absent | `evaluator-environment` |
 | A criterion the Method depends on did not pass | `builder-input` when that criterion failed; otherwise that criterion's cause |
+
+### D7. Marks on lines
+
+R is the contract's `survey.line_level_reach_m`. Where a contract written
+before the field existed lacks it, R is `tolerances.horizontal_m`: only a
+level lying on the line marks it.
+
+A level marks a source line when its plan distance to the line's trace is at
+most R. The foot of the mark is the nearest point of the trace, and its
+chainage is the distance along the trace from the first trace point. Marks
+on one line are ordered by chainage. Unless a Method says otherwise, the
+levels that mark are the ground levels of kind `spot`.
+
+### D8. Levels a label names
+
+A naming label is a TEXT or MTEXT of derived class `note` whose content
+matches
+`^\s*([A-Za-z][A-Za-z ./-]*[A-Za-z])\s*=\s*([-+]?[0-9]+(\.[0-9]+)?)\s*m?\s*$`:
+a name of two letters or more, `=`, and a number. Its value is the number
+multiplied by the written-unit factor (D1). Its allowance is the contract's
+`survey.level_label_match_m`. Where a contract written before the field
+existed lacks it, the allowance is one unit of the last decimal place the
+number is written with, multiplied by the same factor, plus
+`tolerances.level_match_m`.
+
+A ground level of kind `spot` is named when a naming label exists whose
+value differs from the level by no more than its allowance, and whose
+insertion point lies within the contract's `survey.level_label_reach_m` of
+the level in plan. Where a contract written before the field existed lacks
+it, the
+distance test is replaced by this one: no other ground level of kind `spot`
+within the allowance of the label's value is nearer in plan to the label's
+insertion point.
+
+The evaluator does not judge what the name means.
+
+### D9. Off-site entities
+
+The local origin is scene `origin_offset`, in the survey frame. The points
+of a model-space entity are its trace points, its corners and its insertion
+or location point, as the survey index holds them. d is the largest plan
+distance from the local origin to one of its points, L is
+`intake.max_origin_distance_m` and t is `tolerances.horizontal_m`.
+
+- The entity is far when d is above L + t. It must be listed in scene
+  `off_site`.
+- The entity is near when d is at most L − t. It must not be listed.
+- Any other entity, and an entity with no point in the survey index, is
+  undecided: the evaluator accepts it listed or not listed.
+
+An entity is off site when it is far, or is undecided and listed in scene
+`off_site`. A level is off site when the entity that carries its handle is.
+When G2 does not pass, the local origin cannot be relied on: no entity is
+off site, and G6 is `unknown`.
 
 ## Criteria
 
@@ -331,83 +625,95 @@ IDs are grouped by category: G intake, C completeness, P positional accuracy,
 L logical consistency, T thematic accuracy, M budget, X process, V visual.
 IDs are never renumbered.
 
+`Stage` lists the job stages on which a criterion is run ("Gate logic", rule
+1). It is never wider than the stage tags of the requirements cited. Unless
+a Method says otherwise it is written for stage 1 and is measured on
+`evidence/model.json`. On a stage 2 job the same quantities are measured on
+the audit's geometry (D3), with a tag in place of a drawing layer. A
+sentence that starts "Stage 2:" adds what differs.
+
 "Contract fields" lists what a criterion's own Method reads. Fields read
-through a shared definition are listed here once: `survey.drawing_units`
-(D1); `survey.file` and `classification.layer_map` (D2, the survey index);
-`tolerances.horizontal_m` (D5, `zT` and plan clusters).
+through a shared definition are listed here once: `stage` (D0);
+`intake.max_origin_distance_m` (D9); `survey.drawing_units` and `survey.written_units` (D1); `survey.file`,
+`classification.layer_map` and `survey.contours_use` (D2);
+`tolerances.horizontal_m` and `tolerances.level_match_m` (D2, D3, D5).
 
 ### G1 — Intake record matches the survey
 
 - **Requirements:** REQ-002, REQ-003, REQ-069
+- **Stage:** 1, 2
 - **Category:** intake
 - **Severity:** blocker
 - **Decided by:** code
-- **Method:** Six conditions. (1) `scene.json` validates against
+- **Method:** Seven conditions. (1) `scene.json` validates against
   `contracts/schemas/scene.schema.json`. (2) The SHA-256 of the survey file
   equals scene `source.sha256`. (3) Scene `job_id` equals the contract's
   `job_id`. (4) Scene `source.drawing_units` names the drawing unit of D1.
-  (5) The set `encodings` of D2 is not empty and contains scene
+  (5) Scene `source.written_units` names the written unit of D1. (6) The set
+  `encodings` of D2 is not empty and contains scene
   `source.elevation_encoding`; an empty set means the model was built from a
-  survey with no recoverable level. (6) When `survey.vertical_datum` is not
+  survey with no recoverable level. (7) When `survey.vertical_datum` is not
   null, scene `source.vertical_datum` equals it.
 - **Threshold:** 100% of the conditions hold.
 - **Basis:** Design proposal, no published anchor. The order of encodings
   follows the research report's intake section.
 - **Contract fields:** `job_id`, `survey.file`, `survey.drawing_units`,
-  `survey.vertical_datum`
+  `survey.written_units`, `survey.vertical_datum`
 - **Script:** `evaluator/checks/check_intake.py`
 - **Evidence:** `evidence/intake.json`
 - **Not applicable when:** never
 - **Unknown when:** common unknowns only (D6).
-- **Feedback must state:** which conditions failed; for (4) both units; for
-  (5) the encodings found, the one stated, and the count of terrain-input
-  entities with no level, by layer; for (6) both datum strings. Likely
+- **Feedback must state:** which conditions failed; for (4) and (5) both
+  units; for (6) the encodings found, the one stated, and the count of level
+  entities with no level, by layer; for (7) both datum strings. Likely
   causes: stale scene file, wrong unit, levels lost on export.
 
 ### G2 — Local origin and stored offset
 
 - **Requirements:** REQ-004
+- **Stage:** 1
 - **Category:** intake
 - **Severity:** blocker
 - **Decided by:** code
-- **Method:** (1) Ds is the largest plan distance from the DXF origin to a
-  defining vertex whose derived class is not `ignore`. When Ds exceeds
-  `intake.max_origin_distance_m`, the largest plan distance from the model
-  origin to a model vertex must not exceed it. (2) Anchor pairs: each
-  defining vertex of a geometry-bearing entity claimed by a feature of class
-  `building`, `tree`, `boundary`, `service`, `road`, `paving` or `water`,
-  with the nearest model vertex of that feature in plan (for a tree, the
-  instance origin). When there is no such feature, each spot level and
-  contour vertex with the nearest terrain vertex in plan. The residual of a
-  pair is survey position minus (model position plus offset), in X and Y.
-  The length of the component-wise median residual must not exceed
-  `tolerances.horizontal_m`.
-- **Threshold:** model extent ≤ `intake.max_origin_distance_m` when the
-  survey exceeds it; median residual ≤ `tolerances.horizontal_m`.
+- **Method:** `survey_reach` is the largest plan distance from the survey
+  origin to a trace point or corner of an entity whose derived class is not
+  `ignore`. (1) `scene_extent`: the largest plan distance from the scene
+  origin to a scene terrain vertex; counted only when `survey_reach` exceeds
+  `intake.max_origin_distance_m`. (2) Anchor pairs: each ground level with
+  the scene terrain vertex nearest to it in plan, after `origin_offset` is
+  added to the vertex. `residual_xy` is the length of the component-wise
+  median of level position minus vertex position. (3) `residual_z` is the
+  absolute median of level minus vertex Z over the pairs whose own plan
+  distance is within `tolerances.horizontal_m`.
+- **Threshold:** `scene_extent` ≤ `intake.max_origin_distance_m` when the
+  survey exceeds it; `residual_xy` ≤ `tolerances.horizontal_m`; `residual_z`
+  ≤ `tolerances.terrain_fit_m`.
 - **Basis:** The distance is a contract placeholder; no vendor figure
   exists. The residual tolerance is anchored to the val3dity snap tolerance.
 - **Contract fields:** `intake.max_origin_distance_m`,
-  `tolerances.horizontal_m`
+  `tolerances.horizontal_m`, `tolerances.terrain_fit_m`
 - **Script:** `evaluator/checks/check_intake.py`
 - **Evidence:** `evidence/intake.json`
 - **Not applicable when:** never
 - **Unknown when:** there is no anchor pair (`undecidable`).
-- **Feedback must state:** Ds, the model extent, the scene offset, the
-  median residual vector and the number of pairs. Likely causes: geometry
-  left at survey coordinates, offset applied twice or with the wrong sign,
-  unit factor applied to the offset.
+- **Feedback must state:** `survey_reach`, `scene_extent`, the scene offset,
+  the median residual vector, `residual_z` and the number of pairs. Likely
+  causes: scene left at survey coordinates, offset applied twice or with the
+  wrong sign, unit factor applied to the offset, origin taken from a stray
+  entity instead of the levels.
 
 ### G3 — Degraded input is declared
 
 - **Requirements:** REQ-005
+- **Stage:** 1
 - **Category:** intake
 - **Severity:** blocker
 - **Decided by:** code
 - **Method:** (1) Scene `source.degraded` is true when the survey file has
   the extension `.pdf`, and absent or false otherwise. (2) When the
   extension is `.pdf`, `intake.accept_degraded_pdf` is true. (3) The build
-  log's `degraded` value (absent counts as false) equals the scene's. For a
-  PDF input every criterion that uses the survey index is `unknown`.
+  log's `degraded` value equals the scene's. For a PDF input every criterion
+  that uses the survey index is `unknown`.
 - **Threshold:** 100% of the conditions hold.
 - **Basis:** Design proposal, no published anchor.
 - **Contract fields:** `survey.file`, `intake.accept_degraded_pdf`
@@ -421,48 +727,139 @@ through a shared definition are listed here once: `survey.drawing_units`
 ### G4 — Contour elevations follow the declared interval
 
 - **Requirements:** REQ-025
+- **Stage:** 1
 - **Category:** intake
 - **Severity:** major
 - **Decided by:** code
 - **Method:** For each contour entity with a level e, r = e modulo
   `survey.contour_interval_m`. The contour is off-interval when the smaller
   of r and (interval − r) exceeds `tolerances.level_match_m`, and mixed when
-  its vertex levels differ by more than `tolerances.level_match_m`. Count A:
-  off-interval or mixed contours whose handle is in scene
-  `terrain.inputs.contours` (used without being reported). An entry of scene
+  its vertex levels differ by more than `tolerances.level_match_m`. A contour
+  is used when its handle is in scene `terrain.inputs.contours` or
+  `terrain.check_contours`. `used_unreported`: off-interval or mixed
+  contours that are used, plus contours in `contours_conflicting_labels` or
+  `contours_without_level` (D2) that are used. An entry of scene
   `excluded_outliers` is confirmed when its handle is an off-interval or
-  mixed contour. Count B: entries that are not confirmed. B is reported and
-  does not decide this criterion; P2 keeps unconfirmed exclusions in its
-  deciding set.
-- **Threshold:** A = 0, with `tolerances.level_match_m` as the interval
-  test.
+  mixed contour, or is in one of those two lists. `unconfirmed_exclusions`
+  counts the contour entries that are not confirmed; it is reported and does
+  not decide. P2 and P9 leave out only confirmed contours.
+- **Threshold:** `used_unreported` = 0, with `tolerances.level_match_m` as
+  the interval test.
 - **Basis:** Design proposal, no published anchor.
 - **Contract fields:** `survey.contour_interval_m`,
   `tolerances.level_match_m`
 - **Script:** `evaluator/checks/check_intake.py`
 - **Evidence:** `evidence/intake.json`
-- **Not applicable when:** the survey has no contour with a level and the
-  scene lists no excluded outlier.
+- **Not applicable when:** the survey has no contour entity and the scene
+  lists no excluded outlier.
 - **Unknown when:** common unknowns only (D6).
-- **Feedback must state:** each off-interval or mixed contour by handle and
-  layer, with its level, the nearest interval multiple, and whether it was
-  used or excluded; each unconfirmed exclusion with the builder's reason and
-  the words "not confirmed by the interval test; a person must accept it".
+- **Feedback must state:** each off-interval, mixed, conflicting or
+  unlabelled contour by handle and layer, with its level, the nearest
+  interval multiple, and whether it was used or excluded; each unconfirmed
+  exclusion with the builder's reason and the words "not confirmed by the
+  interval test; a person must accept it".
 
-### C1 — Omission: every source entity in a feature class is in the model
+### G5 — Written values are read in the written unit
 
-- **Requirements:** REQ-037, REQ-030, REQ-036
+- **Requirements:** REQ-006
+- **Stage:** 1
+- **Category:** intake
+- **Severity:** blocker
+- **Decided by:** code
+- **Method:** fw is the written-unit factor (D1). (1) The written unit is
+  determined; when the drawing unit is determined and the written unit is
+  not, the build should have stopped and this condition fails. (2)
+  `level_scale_residual`: over the ground levels with encoding
+  `block-attribute` or `text` that have a model terrain vertex within
+  `tolerances.horizontal_m` in plan, the median of the absolute difference
+  between that vertex's Z and the level (the written number × fw). Not
+  counted when there is no such level. (3) `dimension_unit_errors`: the
+  `measured` entries of scene feature `dimensions` whose source handle names
+  a TEXT, MTEXT or INSERT, where no number n in its text or attribute values
+  gives |n × fw − value| ≤ `tolerances.dimension_m`, and some number does
+  with the factor of another unit of D1. `stem_diameter` entries are left
+  out.
+- **Threshold:** written unit determined; `level_scale_residual` ≤
+  `tolerances.terrain_fit_m`; `dimension_unit_errors` = 0, at
+  `tolerances.dimension_m`.
+- **Basis:** Design proposal, no published anchor. Owner decision D-02.
+- **Contract fields:** `survey.written_units`, `survey.drawing_units`,
+  `tolerances.terrain_fit_m`, `tolerances.dimension_m`
+- **Script:** `evaluator/checks/check_intake.py`
+- **Evidence:** `evidence/intake.json`
+- **Not applicable when:** never
+- **Unknown when:** the drawing unit is undetermined (`undecidable`).
+- **Feedback must state:** the drawing unit and the written unit; which
+  condition failed; n and the residual for (2), with the unit factor that
+  would make it fit; each entry of (3) by feature ID, with the written
+  number and the unit that fits. Likely causes: one factor applied to
+  geometry and to written values, `survey.written_units` not set for a
+  drawing that is not in metres.
+
+### G6 — Entities far from the site are left out and listed
+
+- **Requirements:** REQ-007
+- **Stage:** 1
+- **Category:** intake
+- **Severity:** blocker
+- **Decided by:** code
+- **Method:** Five counts, with far, near and off site as D9 defines them,
+  whatever the entity's layer or derived class. `not_listed`: far entities
+  whose handle is in no `handles` list of scene `off_site`. `wrongly_listed`:
+  handles in scene `off_site` that are near entities, or are not in the
+  survey index. `no_reason`: handles in an `off_site` entry whose `reason`
+  is empty. `used_off_site`: off-site entities whose handle is in a scene
+  feature's `source.handles`, in `terrain.inputs`, in
+  `terrain.check_contours`, in a `source_handles` list of
+  `terrain.breaklines`, or in `top_levels`. `model_beyond_limit`: drawing
+  entities of D3, terrain triangles included, with a vertex whose plan
+  distance from the local origin is above L + t. The file for SketchUp is
+  measured by `dae_extent` in L9. Report, without deciding: the off-site
+  entities by layer and derived class, with the largest d and where it is
+  (`off_site_by_layer`, `farthest`); the undecided entities that are listed
+  (`undecided_listed`); and the number of far entities of derived class
+  `ignore`.
+- **Threshold:** `not_listed`, `wrongly_listed`, `no_reason`,
+  `used_off_site` and `model_beyond_limit` = 0, at
+  `intake.max_origin_distance_m` and `tolerances.horizontal_m`.
+- **Basis:** The distance is a contract placeholder; no vendor figure
+  exists. The rule comes from the first graded round, where three entities
+  hundreds of kilometres from the site were drawn.
+- **Contract fields:** `intake.max_origin_distance_m`,
+  `tolerances.horizontal_m`
+- **Script:** `evaluator/checks/check_intake.py`
+- **Evidence:** `evidence/intake.json`
+- **Not applicable when:** never
+- **Unknown when:** G2 does not pass.
+- **Feedback must state:** L and the local origin; the five counts; each
+  offending entity by handle, layer, type, derived class, d and the survey
+  coordinates of its farthest point; for `used_off_site` the scene list that
+  holds the handle; for `model_beyond_limit` the drawing entities by index
+  and layer. Likely causes: distance measured from the survey origin
+  instead of the local origin, only draped or only classified layers
+  tested, entity left out of the drawing and not listed, a whole layer
+  listed because one of its entities is far.
+
+### C1 — Omission: every usable source entity of a feature class is in the model
+
+- **Requirements:** REQ-037, REQ-036
+- **Stage:** 1, 2
 - **Category:** completeness
 - **Severity:** blocker
 - **Decided by:** code
-- **Method:** For each feature class k, the expected set is every
-  geometry-bearing entity whose derived class is k. An entity is found when
-  a model feature has `survey_source` `class` k and lists the entity's
-  handle. The share for k is found ÷ expected. Reported without deciding:
-  `unresolved` entities that a feature claims (`heuristic_claims`, by
-  class), and annotation entities in a feature class that no feature claims
-  (`unclaimed_annotations`, by layer). The verdict's `per_class` takes
-  `expected` and `found` from this check.
+- **Method:** For each feature class k (D4), the expected set is every
+  usable entity (D2) whose derived class is k and that is not off site
+  (D9). An entity is found as D4
+  says. The share for k is found ÷ expected. Each missing entity is labelled
+  `not_claimed` (no feature of class k claims it) or `not_drawn` (E(f) is
+  empty). Reported without deciding: `unresolved` entities that a feature
+  claims (`heuristic_claims`, by class), and entities of a feature class
+  that are not usable (`unusable`, by layer and type; C3 accounts for them),
+  and the usable entities of a feature class that are off site (`off_site`,
+  by class; G6 decides whether they are rightly left out).
+  The verdict's `per_class` takes `expected` and `found` from this check.
+  Stage 2: an entity is found when a model feature's `survey_source` has
+  class k and lists its handle.
 - **Threshold:** share = 100% for every feature class with an expected
   entity.
 - **Basis:** Design proposal, no published anchor. Per-class reporting
@@ -470,59 +867,78 @@ through a shared definition are listed here once: `survey.drawing_units`
 - **Contract fields:** `classification.layer_map`
 - **Script:** `evaluator/checks/check_completeness.py`
 - **Evidence:** `evidence/completeness.json`
-- **Not applicable when:** no entity in the survey has a feature class.
+- **Not applicable when:** no usable entity in the survey has a feature
+  class.
 - **Unknown when:** common unknowns only (D6).
 - **Feedback must state:** per class, expected and found; each missing
-  entity by handle, layer, DXF type and survey coordinates of its first
-  vertex; and the ID and class of a feature of another class that claims
-  it. Likely causes: entity dropped in conditioning, built under a class
-  other than the confirmed one, handle not written to `survey_source`.
+  entity by handle, layer, type, label and survey coordinates of its first
+  trace point; and the ID and class of a feature of another class that
+  claims it. Likely causes: entity dropped in conditioning, built under a
+  class other than the confirmed one, feature in the scene file and not
+  written to the drawing.
 
 ### C2 — Commission: nothing in the model without a source
 
 - **Requirements:** REQ-037
+- **Stage:** 1, 2
 - **Category:** completeness
 - **Severity:** blocker
 - **Decided by:** code
-- **Method:** Count A: groups and component instances in the audit lists
-  `features` and `unattributed` that hold geometry, whose name is not an
-  entry of `context_entities` (exact match), and that have no
-  `survey_source` or none of whose handles is in the survey index. Count B:
-  features all of whose geometry-bearing handles have derived class
-  `ignore`. Count C: for each handle claimed by more than one feature, the
-  claims beyond the first. Count D: loose edges plus loose faces at the
-  model root.
-- **Threshold:** A + B + C + D = 0.
+- **Method:** Five counts. `no_feature`: entities with a layer class other
+  than `terrain` that belong to no scene feature and match no scene
+  `top_levels` point, on a layer that is not named in `context_entities`
+  (exact match). `no_source`: scene features with a non-empty E(f) none of
+  whose handles is in the survey index, and matched top-level points whose
+  handle is not a level of role `top`. `wrong_source`: scene features with a
+  non-empty E(f) that claim a handle whose derived class is not the
+  feature's class, `note` or `unresolved`. `double_claims`: for each handle
+  claimed by more than one feature, the claims beyond the first.
+  `duplicates`: for each group of entities with the same type, layer and
+  matching vertices, the number in the group beyond the number of features
+  in its `belongs_to`. Stage 2: `no_feature` counts groups and instances
+  with geometry and no `survey_source`, whose name is not in
+  `context_entities`, and loose edges and faces at the model root.
+- **Threshold:** every count = 0.
 - **Basis:** Design proposal, no published anchor.
 - **Contract fields:** `context_entities`
 - **Script:** `evaluator/checks/check_completeness.py`
 - **Evidence:** `evidence/completeness.json`
 - **Not applicable when:** never
 - **Unknown when:** common unknowns only (D6).
-- **Feedback must state:** A, B, C and D; each offending object by name,
-  entity path, tag and bounding-box centre in survey coordinates; for C the
-  handle and every feature that claims it. Likely causes: feature built
-  twice, helper geometry left in, context object not declared, an ignored
-  layer modelled.
+- **Feedback must state:** the five counts; each offending entity by index,
+  type, layer and survey coordinates of its first vertex; each offending
+  feature by ID, with the handle and its derived class; for
+  `double_claims` the handle and every feature that claims it. Likely
+  causes: feature built twice, helper geometry left in, an ignored layer
+  modelled, context object not declared.
 
-### C3 — Unclassified source entities
+### C3 — Unclassified source entities are accounted for
 
-- **Requirements:** REQ-010, REQ-012
+- **Requirements:** REQ-010, REQ-012, REQ-014, REQ-007
+- **Stage:** 1
 - **Category:** completeness
 - **Severity:** major
 - **Decided by:** code
-- **Method:** A handle is accounted for when it is in one of these: the
-  handles of a model feature; scene `terrain.inputs`; a `source_handles`
-  list of scene `terrain.breaklines`; scene `withheld_levels`; scene
-  `excluded_outliers`; a `handles` list of scene `unclassified`. Count A:
-  model-space entities whose derived class is not `ignore` and that are not
-  accounted for. Count B: handles in scene `unclassified` that are also in
-  another of those lists. Count D: scene `unclassified` entries whose
-  `count` differs from the length of `handles`, or whose `layer` is not the
-  DXF layer of every handle. U is the number of handles in scene
-  `unclassified` plus A. N is the number of model-space entities. The share
-  is U ÷ N.
-- **Threshold:** A = 0; B = 0; D = 0; share ≤
+- **Method:** A handle is accounted for when it is in one of these scene
+  lists: the `source.handles` of a feature; `terrain.inputs`;
+  `terrain.check_contours`; a `source_handles` list of `terrain.breaklines`;
+  `withheld_levels`; `excluded_outliers`; `top_levels` (`handle` and
+  `text_handle`); a `handles` list of `not_modelled`; a `handles` list of
+  `off_site`; a `handles` list of
+  `unclassified`. `unaccounted`: model-space entities whose derived class is
+  not `ignore` and that are not accounted for. `listed_twice`: handles in
+  `unclassified` that are also in another list. `miscounted`: `unclassified`,
+  `not_modelled` and `off_site` entries whose `count` differs from the length of
+  `handles`, or whose `layer` is not the layer of every handle.
+  `wrongly_unclassified`: handles in `unclassified` whose derived class is
+  `ignore`, or is `draped` with a usable type. `wrongly_set_aside`: handles
+  in `not_modelled` whose derived class is not `note`. Off-site entities (D9) count in neither U nor N: U is the number of
+  entities that are not off site and are in `unclassified` or in
+  `unaccounted`, and N is the number of model-space entities that are not
+  off site (`off_site_entities` reports how many are). `share` is U ÷ N. Reported: the entities of derived
+  class `ignore`, by layer.
+- **Threshold:** `unaccounted` = 0; `listed_twice` = 0; `miscounted` = 0;
+  `wrongly_unclassified` = 0; `wrongly_set_aside` = 0; `share` ≤
   `classification.max_unclassified_share`.
 - **Basis:** The ceiling is a contract placeholder; no published figure
   exists.
@@ -531,118 +947,137 @@ through a shared definition are listed here once: `survey.drawing_units`
 - **Evidence:** `evidence/completeness.json`
 - **Not applicable when:** never
 - **Unknown when:** N is zero (`undecidable`).
-- **Feedback must state:** A, B, D, U, N, the share and the ceiling; the
-  unaccounted entities by handle, layer and DXF type; U by layer. Likely
-  causes: layer missing from the confirmed map, entity dropped without
-  being listed.
+- **Feedback must state:** the five counts, U, N, the share and the
+  ceiling; the offending entities by handle, layer and type; U by layer.
+  Likely causes: layer missing from the confirmed map, entity dropped
+  without being listed, draped or ignored entities counted as unclassified.
 
 ### P1 — Horizontal fidelity of features
 
-- **Requirements:** REQ-030, REQ-031, REQ-032, REQ-033, REQ-034
+- **Requirements:** REQ-031, REQ-032, REQ-033, REQ-036
+- **Stage:** 1, 2
 - **Category:** positional accuracy
 - **Severity:** blocker
 - **Decided by:** code
-- **Method:** For each feature: S is the defining vertices of the
-  geometry-bearing entities it claims, in the model frame; M its model
-  vertices; O the polyline or polygon through scene `geometry.points`; t =
-  `tolerances.horizontal_m`; w the `thickness` or `width` in its
-  `survey_source` for a thick class (D2), and zero when the entry is absent
-  or T2 rule (b) or (c) rejects it. Distances are plan distances. (a)
-  Coverage. `tree`, `service`: every claimed INSERT and POINT position (when
-  there is none, the centre of the smallest claimed CIRCLE) is within t of
-  the instance origin, or of the bounding-box centre of a group. `building`,
-  `road`, `paving`, `water`, `boundary`: every vertex in S is within t of a
-  vertex in M. Thick classes: every vertex in S is within t of the plan
-  footprint of the feature (the union of the plan projections of its faces,
-  or of its edges when it has no face). (b) Containment, all classes except
-  `tree` and `service`: every vertex in M is within t + w of O, or inside O
-  when the scene geometry type is `polygon` and the class is `road`,
-  `paving` or `water`. (c) Scene outline: every scene point is within t of
-  the true geometry of the claimed entities. A failing point is a violation,
-  except for `road`, `kerb` and `paving`, where it is reported as a
-  `closing_point`. (d) Curves, all classes except `tree` and `service`: for
-  each claimed arc, circle or bulged polyline segment of radius r, order the
-  feature's plan clusters within t + w of the curve by angle about its
-  centre and take the largest angular gap g over the curve's span (a full
-  circle wraps round). The sag is r × (1 − cos(g ÷ 2)). Ellipses and splines
-  are not measured for (d).
-- **Threshold:** 0 violations of (a), (b) or (c) at
-  `tolerances.horizontal_m`; every sag ≤ `tolerances.curve_chord_m`.
+- **Method:** t = `tolerances.horizontal_m`. For each found entity e,
+  claimed by feature f, M is the plan geometry of E(f): the segments of its
+  polylines, the edges of its faces and its points. Distances are plan
+  distances. A marker is the entity that places a `point` feature: its
+  claimed INSERT or POINT, or, when it claims none, its smallest claimed
+  CIRCLE. Every other found entity is a line. (a) `corners_off`: corners of
+  a line further than t from M; markers whose position (for a CIRCLE its
+  centre) is further than t from every POINT of E(f). (b) `sag`: for each
+  line with curve points, the largest distance from a curve point to M. (c)
+  `vertices_off`: vertices of the entities of E(f) further than t from the
+  traces of every usable entity f claims (for a `point` feature, from the
+  marker position). A canopy circle claimed by a stage 1 `tree` feature is a
+  line: REQ-033 has canopy outlines laid on the terrain. Stage 2: (c) allows
+  t plus the feature's `thickness` or `width`, and a tree's marker is
+  compared with the instance origin.
+- **Threshold:** `corners_off` = 0 and `vertices_off` = 0 at
+  `tolerances.horizontal_m`; every `sag` ≤ `tolerances.curve_chord_m`.
 - **Basis:** Geometry is copied, not estimated; the horizontal default is
   anchored to the val3dity snap tolerance. The chord tolerance is a design
   value with no published anchor.
 - **Contract fields:** `tolerances.horizontal_m`, `tolerances.curve_chord_m`
-- **Script:** `evaluator/checks/check_positions.py`
-- **Evidence:** `evidence/positions.json`
-- **Not applicable when:** the model has no feature.
-- **Unknown when:** a feature has no scene feature with its `feature_id`
-  (that feature is not measured; `builder-input`).
-- **Feedback must state:** each failing feature by ID, class and name; which
-  of (a) to (d) failed; the largest distance or sag and the survey
-  coordinates where it occurs; the common residual vector when every vertex
-  is shifted alike. Likely causes: feature moved or rotated, vertex dropped
-  or merged, arc segmented too coarsely or off the curve, wall offset to the
-  wrong side.
+- **Script:** `evaluator/checks/check_features.py`
+- **Evidence:** `evidence/features.json`
+- **Not applicable when:** no source entity is found.
+- **Unknown when:** common unknowns only (D6).
+- **Feedback must state:** each failing feature by ID and class and each
+  failing entity by handle; which of (a) to (c) failed; the largest distance
+  or sag and the survey coordinates where it occurs; the common residual
+  vector when every corner is shifted alike. Likely causes: feature moved or
+  rotated, vertex dropped or merged, curve segmented too coarsely, canopy
+  outline not drawn.
 
 ### P2 — Terrain fit at the levels used in the build
 
 - **Requirements:** REQ-021, REQ-024
+- **Stage:** 1, 2
 - **Category:** positional accuracy
 - **Severity:** blocker
 - **Decided by:** code
-- **Method:** The deciding set is every level in the survey index, except
-  the handles in `holdout.json` on a validation build, and except the
-  exclusions G4 confirms. The residual of a level is zT at its plan position
-  plus the Z of scene `origin_offset`, minus the survey level. The tolerance
-  is `tolerances.terrain_fit_m` when scene `terrain.decimated` is absent or
-  false and `tolerances.terrain_decimation_m` when it is true. A level whose
-  zT is `outside` is a violation. Report n, the largest absolute residual
-  and the root mean square, in total and by kind, labelled "fit". These
-  figures show that the mesh honours the survey. They are not accuracy
-  figures.
+- **Method:** The deciding set is every ground level (D2) except: the
+  handles in `holdout.json` on a validation build; the contours G4 confirms
+  as excluded; the off-site levels (D9), counted as `off_site`; on a stage 1
+  job, the levels listed as
+  `confirmed_not_ground` in `evidence/review.json` (T8), and no other level
+  the builder left out, and none when that file is absent; and levels inside
+  a building outline, further than
+  `tolerances.horizontal_m` from its boundary (`inside_buildings`), where
+  REQ-029 has the terrain cut away. The residual of a level is zT at its
+  plan position minus the level. The tolerance is `tolerances.terrain_fit_m`
+  when scene `terrain.decimated` is absent or false and
+  `tolerances.terrain_decimation_m` when it is true. A level whose zT is
+  `outside` is excused (`beyond_terrain`) when no two other levels of the
+  deciding set lie within g = `terrain.max_level_gap_m` of it and of each
+  other in plan: every triangle on it would be longer than REQ-027 allows.
+  Otherwise it is a violation (`outside_mesh`). Report n, the largest
+  absolute residual and the root mean square, in total, by kind and by
+  source layer, labelled "fit". These figures show that the mesh honours the
+  survey. They are not accuracy figures.
 - **Threshold:** every absolute residual ≤ `tolerances.terrain_fit_m`
-  (undecimated) or ≤ `tolerances.terrain_decimation_m` (decimated); 0 levels
-  outside the mesh.
+  (undecimated) or ≤ `tolerances.terrain_decimation_m` (decimated);
+  `outside_mesh` = 0, with `terrain.max_level_gap_m` as the excuse test.
 - **Basis:** The undecimated value is a copy tolerance anchored to the
   val3dity snap tolerance. The decimated value follows the RICS rule that a
   point interpolated from a terrain model stays within twice the height
-  band; reading that as a decimation limit is a design proposal.
+  band; reading that as a decimation limit is a design proposal. The excuse
+  rule is a design proposal, no published anchor.
 - **Contract fields:** `tolerances.terrain_fit_m`,
-  `tolerances.terrain_decimation_m`
+  `tolerances.terrain_decimation_m`, `terrain.max_level_gap_m`
 - **Script:** `evaluator/checks/check_terrain.py`
 - **Evidence:** `evidence/terrain.json`
 - **Not applicable when:** never
 - **Unknown when:** P6 does not pass; the deciding set is empty
-  (`undecidable`).
+  (`undecidable`); a level is outside the mesh and the contract has no
+  `terrain.max_level_gap_m` (`undecidable`).
 - **Feedback must state:** which tolerance applied; n; each violating level
-  by handle, kind, survey coordinates, survey level, mesh level and signed
-  residual; whether the residuals share one sign and size or cluster in one
-  area; which violating levels the builder had excluded. Likely causes:
-  vertical offset or unit error, level left out, decimation beyond
-  tolerance, mesh trimmed inside the surveyed area, stitching moved terrain
-  vertices.
+  by handle, kind, layer, survey coordinates, survey level, mesh level and
+  signed residual; whether the residuals share one sign and size or cluster
+  in one area; the counts `beyond_terrain`, `inside_buildings` and `off_site`; for a
+  violating level of encoding `text`, the nearest other level text on its
+  layer whose value the mesh does match, with the words "the marker may be
+  paired with another text". Likely causes: vertical offset or unit error,
+  level left out, decimation beyond tolerance, mesh trimmed inside the
+  surveyed area, two survey levels at one position.
 
 ### P3 — Terrain accuracy at withheld levels
 
 - **Requirements:** REQ-023
+- **Stage:** 1, 2
 - **Category:** positional accuracy
 - **Severity:** blocker
 - **Decided by:** code
 - **Method:** The checkpoints are the levels whose handles are in
-  `holdout.json`; n is their number. Leak count: checkpoints with a terrain
-  vertex within `tolerances.horizontal_m` in plan while no source vertex
-  that is not withheld lies that close. The error of a checkpoint is zT at
-  its plan position plus the Z of scene `origin_offset`, minus the survey
-  level. RMSE is the root mean squared error; MAX the largest absolute
-  error. The criterion fails when the leak count is above zero, a checkpoint
-  is `outside` the mesh, MAX exceeds `tolerances.terrain_max_error_m`, or
-  RMSE exceeds `tolerances.terrain_rmse_m`; otherwise it passes. When n is
-  below `validation.min_checkpoints_for_claim` the same comparison decides,
-  the row's `indicative` is true, and neither the verdict nor the
-  evaluator's reply claims compliance with an accuracy standard. Always
-  report n beside RMSE and MAX.
+  `holdout.json`; n is their number. `leak_count`: checkpoints with a
+  terrain vertex within `tolerances.horizontal_m` in plan while no source
+  vertex that is not withheld lies that close. The error of a checkpoint is
+  zT at its plan position minus the level. RMSE is the root mean squared
+  error; MAX the largest absolute error. The criterion fails when
+  `leak_count` is above zero, a checkpoint is `outside` the mesh, MAX exceeds
+  `tolerances.terrain_max_error_m`, or RMSE exceeds
+  `tolerances.terrain_rmse_m`; otherwise it passes. When n is below
+  `validation.min_checkpoints_for_claim` the same comparison decides, the
+  row's `indicative` is true, and neither the verdict nor the evaluator's
+  reply claims compliance with an accuracy standard. Always report n beside
+  RMSE and MAX. When the criterion is not applicable the row still carries
+  `measured.withheld_levels` = 0 and `measured.independent_accuracy_test`,
+  which is `validation-round-<k>` when X4 passed in this round,
+  `contour-check` when P9 passed or failed in this round, and `none`
+  otherwise; and its `feedback` is the sentence for that value. For
+  `none`: "No level was withheld from any build of this job and the contours
+  were not used as a check. This verdict contains no independent test of
+  terrain accuracy; P2 shows only that the terrain fits the levels it was
+  built from." For `contour-check`: "No level was withheld from any build of
+  this job. The only independent test of the terrain is the comparison with
+  the contours in P9, which supports no claim of compliance with an accuracy
+  standard." For a validation round: "Terrain accuracy was measured at
+  withheld levels in round <k>; this build repeats that one with every
+  level." The evaluator's reply repeats the sentence.
 - **Threshold:** RMSE ≤ `tolerances.terrain_rmse_m`; MAX ≤
-  `tolerances.terrain_max_error_m`; leak count = 0; 0 checkpoints outside
+  `tolerances.terrain_max_error_m`; `leak_count` = 0; 0 checkpoints outside
   the mesh; indicative when n < `validation.min_checkpoints_for_claim`.
 - **Basis:** RMSE of one third of the contour interval: Historic England
   2009 and ASPRS 1990 Class 1. Thirty independent checkpoints for a claim:
@@ -660,139 +1095,155 @@ through a shared definition are listed here once: `survey.drawing_units`
   result is indicative; each checkpoint over the maximum by handle, survey
   coordinates and signed error; whether the large errors lie along a line or
   in one area; the handles of any leak. Likely causes: bank top and toe
-  missing as breaklines, flat triangles between contours, contour mis-joined
+  missing as fixed lines, flat triangles between contours, contour mis-joined
   across a label, withheld level used in the build.
 
 ### P4 — No flat triangles outside level areas
 
 - **Requirements:** REQ-022
+- **Stage:** 1, 2
 - **Category:** positional accuracy
 - **Severity:** major
 - **Decided by:** code
-- **Method:** A terrain triangle is flat when its highest and lowest vertex
-  differ by no more than `tolerances.level_match_m`. A polygon in scene
-  `terrain.level_areas` is accepted only when at least one survey level lies
-  inside it or within `tolerances.horizontal_m` of its boundary, and all
-  such levels agree within `tolerances.level_match_m`. Count flat triangles
-  whose centroid is neither inside an accepted level area nor inside the
-  plan outline of a `water` feature. Report, without deciding on it, the
-  number of interior terrain vertices lower than every vertex they share an
-  edge with and with no survey level within `tolerances.horizontal_m` in
-  plan (pits).
-- **Threshold:** 0 flat triangles outside accepted level areas, with
-  `tolerances.level_match_m` as the test for equal elevation.
+- **Method:** The slope of a terrain triangle is the length of the
+  horizontal part of its normal divided by the absolute vertical part. A
+  triangle is flat when its slope is at most the contract's
+  `tolerances.flat_gradient`. A flat triangle lies in an area the survey declares level when
+  one of its corners is within R (D7) in plan and
+  `tolerances.level_match_m` in Z of a ground level of kind `spot` or
+  `breakline_vertex`, or when its centroid is inside the trace of a usable
+  `water` entity. `flat_unsupported` counts the other flat triangles. Scene
+  `terrain.level_areas` does not excuse a triangle; report the flat
+  triangles the scene declares level and this rule does not
+  (`declared_only`). Report, without deciding, `within_level_match` (the
+  triangles whose highest and lowest corner differ by no more than
+  `tolerances.level_match_m`, the test of 0.2.0) and `pits` (interior
+  terrain vertices lower than every vertex they share an edge with, with no
+  ground level within `tolerances.horizontal_m` in plan).
+- **Threshold:** `flat_unsupported` = 0, with slope ≤
+  `tolerances.flat_gradient` as the test for flat.
 - **Basis:** Gold and Dakowicz (ISPRS 2002): skeleton points remove all flat
-  triangles from a contour TIN. The acceptance rule for a level area is a
-  design proposal, no published anchor.
-- **Contract fields:** `tolerances.level_match_m`, `tolerances.horizontal_m`
+  triangles from a contour TIN. The slope limit and the rule for a level
+  area are design proposals, no published anchor.
+- **Contract fields:** `tolerances.flat_gradient`,
+  `survey.line_level_reach_m`, `tolerances.level_match_m`,
+  `tolerances.horizontal_m`
 - **Script:** `evaluator/checks/check_terrain.py`
 - **Evidence:** `evidence/terrain.json`
 - **Not applicable when:** never
-- **Unknown when:** P6 does not pass.
+- **Unknown when:** P6 does not pass; the contract has no
+  `tolerances.flat_gradient` (`undecidable`).
 - **Feedback must state:** the count and plan area; the flat triangles
-  grouped by level, with the survey coordinates of each group's centre; each
-  level area not accepted and the levels that disagree inside it. Likely
-  causes: no skeleton or ridge and valley points, spot levels inside a
-  closed contour not used, level area declared without survey support.
+  grouped by level, with the survey coordinates of each group's centre;
+  `declared_only`. Likely causes: no skeleton or ridge and valley points,
+  spot levels inside a closed contour not used, level area declared without
+  survey support.
 
 ### P5 — Objects sit on the terrain
 
-- **Requirements:** REQ-040, REQ-030, REQ-032, REQ-034, REQ-036
+- **Requirements:** REQ-040, REQ-032, REQ-034
+- **Stage:** 1, 2
 - **Category:** positional accuracy
 - **Severity:** blocker
 - **Decided by:** code
 - **Method:** s = `tolerances.grounding_stitched_m`; p =
-  `tolerances.grounding_placed_m`. A gap is model Z minus zT at the same
-  plan position: positive floats, negative is sunk. `building`, `wall`,
-  `road`, `kerb`, `paving`: at the base vertex b of every plan cluster, (i)
-  the absolute gap is at most s, (ii) a terrain vertex lies within s of b in
-  3D, and (iii) every base edge of a `building` or `wall`, and every
-  boundary edge of a `road`, `kerb` or `paving` surface (an edge with
-  exactly one adjacent face in the feature), is matched in the terrain
-  within s (D5). `retaining_wall`: at every plan cluster, zT lies between
-  the lowest vertex minus s and the highest vertex plus s, because one face
-  of a retaining wall is buried by design. `tree`: the absolute gap between
-  the lowest world vertex of the instance and zT at the instance origin is
-  at most p. `fence`, `hedge`: the absolute gap is at most p at the base
-  vertex of every plan cluster and at every plan crossing of the scene
-  outline with a terrain edge, where the feature's Z is its lowest point on
-  the vertical through the crossing. `service`, `boundary`: the absolute gap
-  of every vertex is at most p. A vertex whose zT is `outside` is a
-  violation. `water` is measured in P8.
-- **Threshold:** 0 objects with a violation; stitched gaps ≤
+  `tolerances.grounding_placed_m`. For each scene feature other than `water`,
+  take E(f), leaving out the faces of a `building`. The gap is Z minus zT:
+  positive floats, negative is sunk. It is taken at every base vertex (D5)
+  and at every drape point of every base segment, where Z is interpolated
+  along the segment. A point whose zT is `outside` is not measured and is
+  counted as `off_terrain`: REQ-027 keeps the terrain inside the surveyed
+  ground, and a feature may run beyond it. Stitched classes (D4) other than
+  `retaining_wall`: every absolute gap is at most s. `retaining_wall`: at
+  every plan cluster, zT lies between the lowest vertex minus s and the
+  highest vertex plus s, because one face is buried by design. Placed
+  classes: every absolute gap is at most p. `ungrounded` counts the features
+  with a violation. Whether a fixed line is a terrain edge is measured in
+  P11; `water` in P8. Stage 2: a tree's gap is taken between the lowest
+  world vertex of the instance and zT at its origin.
+- **Threshold:** `ungrounded` = 0; stitched gaps ≤
   `tolerances.grounding_stitched_m`; placed gaps ≤
   `tolerances.grounding_placed_m`.
-- **Basis:** Shared terrain edges follow the terrain-intersection method of
-  Yan et al. (ISPRS Annals 2019). Both numeric values are design proposals
-  with no published anchor.
+- **Basis:** Both numeric values are design proposals with no published
+  anchor.
 - **Contract fields:** `tolerances.grounding_stitched_m`,
   `tolerances.grounding_placed_m`
-- **Script:** `evaluator/checks/check_grounding.py`
-- **Evidence:** `evidence/grounding.json`
-- **Not applicable when:** the model has no feature other than `water`.
-- **Unknown when:** P6 does not pass; a feature's class is not a feature
-  class of D2 (that feature is not measured; `builder-input`).
-- **Feedback must state:** each failing object by feature ID, class and
-  name; the rule that failed; the largest signed gap and the survey
-  coordinates where it occurs; whether every base vertex has the same gap.
-  Likely causes: object placed before the terrain was re-triangulated,
-  outline not inserted as a terrain constraint, base set to one level on
-  sloping ground, object outside the terrain extent.
+- **Script:** `evaluator/checks/check_features.py`
+- **Evidence:** `evidence/features.json`
+- **Not applicable when:** the scene has no feature other than `water`.
+- **Unknown when:** P6 does not pass.
+- **Feedback must state:** each failing feature by ID and class; the rule
+  that failed; the largest signed gap and the survey coordinates where it
+  occurs; whether every base vertex has the same gap; `off_terrain` in total
+  and by class, and the features with no measured point. Likely causes:
+  feature placed before the terrain was finished, base joined straight
+  between its end points across uneven ground, base set to one level on
+  sloping ground.
 
 ### P6 — Terrain mesh integrity
 
 - **Requirements:** REQ-020
+- **Stage:** 1, 2
 - **Category:** positional accuracy
 - **Severity:** blocker
 - **Decided by:** code
-- **Method:** Four conditions on the audit's `terrain` list (the entities
-  tagged `class_tags.terrain`). (1) It holds exactly one entity. (2) Every
-  face is a triangle with no inner loop. (3) Every front-face normal has a
-  Z component above zero. (4) Single value in Z: for every terrain vertex
-  and face centroid, at most one terrain face has a plan projection that
-  contains the point at more than `tolerances.horizontal_m` from the face's
-  plan boundary. P2, P3, P4, P5 and P7 depend on this criterion because zT
-  is undefined when it fails.
-- **Threshold:** 100% of the conditions hold: 0 missing or surplus terrain
-  entities; 100% of faces are triangles; 100% of normals point up; 0 points
-  covered twice, at `tolerances.horizontal_m`.
+- **Method:** Five conditions on the terrain of D3. (1) It holds at least
+  one triangle, and `not_triangles` is empty. (2) No triangle has two
+  corners within `tolerances.horizontal_m` of each other in plan
+  (`degenerate`). (3) Every triangle's corners run counter-clockwise in
+  plan, so its normal points up (`facing_down`). (4) Single value in Z: for
+  every terrain vertex and triangle centroid, at most one triangle's plan
+  projection contains the point further than `tolerances.horizontal_m` from
+  that triangle's boundary (`covered_twice`). (5) No terrain vertex lies
+  within `tolerances.horizontal_m` in plan of an edge of a triangle it is
+  not a corner of, further than that from both ends of the edge
+  (`hanging_vertices`). Every criterion that uses zT or the topology of D5
+  depends on this one. Stage 2: (1) is that the audit's terrain list holds
+  exactly one entity and every face is a triangle with no inner loop; (3)
+  uses the front-face normal.
+- **Threshold:** 100% of the conditions hold: at least 1 triangle and 0
+  entities that are not triangles; `degenerate` = 0; `facing_down` = 0;
+  `covered_twice` = 0 and `hanging_vertices` = 0, at
+  `tolerances.horizontal_m`.
 - **Basis:** The research report rates terrain shape as major; raising this
   part to blocker is a design proposal, no published anchor.
-- **Contract fields:** `class_tags.terrain`, `tolerances.horizontal_m`
+- **Contract fields:** `tolerances.horizontal_m`, `class_tags.terrain`
 - **Script:** `evaluator/checks/check_terrain.py`
 - **Evidence:** `evidence/terrain.json`
 - **Not applicable when:** never
 - **Unknown when:** common unknowns only (D6).
-- **Feedback must state:** which condition failed; for (1) the names and
-  tags of the entities found; for (2) and (3) the face count and the survey
-  coordinates of each group of offending faces; for (4) the survey
-  coordinates of the overlap. Likely causes: terrain not tagged or nested in
-  another group, faces left facing down, vertical faces at a retaining wall,
-  overhang from mis-joined contours.
+- **Feedback must state:** which condition failed; the counts; for (1) the
+  entities that are not triangles, by index, type and layer; for (2) to (5)
+  the survey coordinates of each group of offending triangles or vertices.
+  Likely causes: faces written clockwise, vertical faces at a retaining
+  wall, overhang from mis-joined contours, a line split on one side only.
 
-### P7 — Retaining walls appear in the terrain as paired breaklines
+### P7 — Retaining walls appear in the terrain as a breakline on each face
 
 - **Requirements:** REQ-031
+- **Stage:** 1, 2
 - **Category:** positional accuracy
 - **Severity:** major
 - **Decided by:** code
 - **Method:** For each `retaining_wall` feature, take the `hard` entries of
   scene `terrain.breaklines` whose `source_handles` share a handle with it.
-  A breakline is realised when every segment between consecutive points is
-  matched in the terrain within `tolerances.grounding_stitched_m` (D5). The
-  wall passes when it has at least two realised breaklines and two of them
-  differ in Z by more than `tolerances.level_match_m` at a pair of nearest
-  points.
-- **Threshold:** 100% of retaining walls pass, with
+  A breakline is realised when every segment between consecutive points,
+  moved to the survey frame, is matched in the terrain within
+  `tolerances.grounding_stitched_m` (D5). The wall passes when it has two
+  realised breaklines that lie on opposite sides of the trace of the wall's
+  usable entity and differ in Z by more than `tolerances.level_match_m` at a
+  pair of nearest points. `walls_failing` counts the others.
+- **Threshold:** `walls_failing` = 0, with
   `tolerances.grounding_stitched_m` for the match and
   `tolerances.level_match_m` for the level difference.
-- **Basis:** Design proposal, no published anchor. Paired breaklines are an
-  engineering inference in the research report, not a published method.
+- **Basis:** Design proposal, no published anchor. A breakline on each face
+  is an engineering inference in the research report, not a published
+  method.
 - **Contract fields:** `tolerances.grounding_stitched_m`,
   `tolerances.level_match_m`
-- **Script:** `evaluator/checks/check_terrain.py`
-- **Evidence:** `evidence/terrain.json`
-- **Not applicable when:** the model has no `retaining_wall` feature.
+- **Script:** `evaluator/checks/check_features.py`
+- **Evidence:** `evidence/features.json`
+- **Not applicable when:** the scene has no `retaining_wall` feature.
 - **Unknown when:** P6 does not pass.
 - **Feedback must state:** each failing wall by feature ID and handles; the
   breaklines declared and realised; the first unmatched segment in survey
@@ -802,36 +1253,241 @@ through a shared definition are listed here once: `survey.drawing_units`
 ### P8 — Water surfaces are level at the surveyed water level
 
 - **Requirements:** REQ-035
+- **Stage:** 1, 2
 - **Category:** positional accuracy
 - **Severity:** major
 - **Decided by:** code
-- **Method:** For each `water` feature read `water_level` from
-  `survey_source`. It must be `measured` with a source that T2 rule (c)
-  accepts; an `assumed` water level fails, because the contract has no
-  default for it. Every vertex's Z plus the Z of scene `origin_offset` must
-  be within `tolerances.level_match_m` of the value.
-- **Threshold:** 100% of water features have every vertex within
-  `tolerances.level_match_m` of a measured water level.
+- **Method:** For each found `water` entity, the surveyed water level is the
+  one level its own geometry carries (encoding `3d-geometry` or
+  `elevation-property`, every vertex equal within
+  `tolerances.level_match_m`). An entity with no such level fails: the
+  contract has no default water level. Every vertex of E(f) must be within
+  `tolerances.level_match_m` of that level, and the feature's `water_level`
+  entry, when present, must be `measured` and equal it. `water_failing`
+  counts the entities that fail.
+- **Threshold:** `water_failing` = 0, at `tolerances.level_match_m`.
 - **Basis:** Design proposal, no published anchor.
 - **Contract fields:** `tolerances.level_match_m`
-- **Script:** `evaluator/checks/check_grounding.py`
-- **Evidence:** `evidence/grounding.json`
-- **Not applicable when:** the model has no `water` feature.
-- **Unknown when:** a water feature has no `water_level` entry (that feature
-  is not measured; `builder-input`).
-- **Feedback must state:** each failing feature by ID; the water level and
-  its source; the lowest and highest vertex level; the largest difference.
-  Likely causes: surface draped on the terrain, level taken from a bank
-  spot level, level assumed.
+- **Script:** `evaluator/checks/check_features.py`
+- **Evidence:** `evidence/features.json`
+- **Not applicable when:** no `water` entity is found.
+- **Unknown when:** common unknowns only (D6).
+- **Feedback must state:** each failing feature by ID; the surveyed level
+  or the words "the survey gives no water level"; the lowest and highest
+  vertex level; the largest difference. Likely causes: outline draped on the
+  terrain, level taken from a bank spot level, level assumed.
+
+### P9 — Terrain agrees with the contours it was not built from
+
+- **Requirements:** REQ-026
+- **Stage:** 1
+- **Category:** positional accuracy
+- **Severity:** blocker
+- **Decided by:** code
+- **Method:** h is half of `survey.contour_interval_m`. C is the contour
+  entities with a level (D2) that G4 does not find off-interval or mixed.
+  (1) `contours_in_terrain`: terrain vertices within
+  `tolerances.horizontal_m` in plan of the trace of a contour of C and
+  within `tolerances.level_match_m` of its level, with no ground level
+  within `tolerances.horizontal_m` in plan and not within that distance of
+  the trace of a usable fixed-line entity; plus the handles in scene
+  `terrain.inputs.contours`. (2) Take the drape points (D5) of each contour
+  of C. Two consecutive drape points whose midpoint has a zT form a compared
+  piece; the difference d = zT minus the contour's level is linear along it.
+  `share_within` is the summed length of the parts of compared pieces where
+  |d| ≤ h, divided by the summed length of compared pieces. `max_difference`
+  is the largest |d| at a drape point, with its survey coordinates and the
+  contour's handle. Report the number of contours compared, the compared
+  length and its share of the whole contour length, the mean of d, and
+  `share_within` by contour. The share is taken by length, which is the
+  limit of evenly spaced comparison points, so it does not depend on a
+  sampling step.
+- **Threshold:** `share_within` ≥ `tolerances.contour_check_min_share`,
+  with half of `survey.contour_interval_m` as the limit;
+  `contours_in_terrain` = 0.
+- **Basis:** "Within one half of the contour interval" is the rule the
+  research report takes from Historic England 2009 and ASPRS 1990, applied
+  here to contours instead of withheld levels. The share is a contract
+  placeholder with no published anchor. Owner decision D-04.
+- **Contract fields:** `survey.contours_use`, `survey.contour_interval_m`,
+  `tolerances.contour_check_min_share`, `tolerances.level_match_m`,
+  `tolerances.horizontal_m`
+- **Script:** `evaluator/checks/check_terrain.py`
+- **Evidence:** `evidence/terrain.json`
+- **Not applicable when:** `survey.contours_use` is absent or `build`; or C
+  is empty.
+- **Unknown when:** P6 does not pass; the contract has no
+  `tolerances.contour_check_min_share` (`undecidable`); no compared piece
+  exists (`undecidable`).
+- **Feedback must state:** `share_within` and the threshold; h;
+  `max_difference` with its position and contour; the compared length and
+  its share of the whole; each contour whose own share is below the
+  threshold, by handle and level, with its largest difference and where;
+  whether the large differences share one sign or lie in one area; the
+  vertices of (1) with their coordinates. Likely causes: levels that are not
+  ground on a ground-level layer, ground interpolated across a gap, a
+  contour levelled from the wrong label, a bank or step missing as a fixed
+  line, contours used in a build that should only check against them.
+
+### P10 — The terrain stops at the surveyed ground and fills enclosed gaps
+
+- **Requirements:** REQ-027
+- **Stage:** 1, 2
+- **Category:** positional accuracy
+- **Severity:** blocker
+- **Decided by:** code
+- **Method:** On the topology of D5, with g = `terrain.max_level_gap_m`. (1)
+  `open_long`: the open long triangles. They span a gap that opens onto the
+  outer edge and should have been left out. (2) `unexplained_holes`: the
+  holes with a vertex further than `tolerances.horizontal_m` from the trace
+  of every building outline. They are gaps that surveyed ground shuts in and
+  that were not interpolated across. Reported without deciding: the number
+  and plan area of long triangles that are not open; P2's `beyond_terrain`;
+  and, from the survey's own gap model (D5), the plan area of terrain
+  triangles whose centroid lies outside its surveyed region
+  (`area_outside_survey_model`).
+- **Threshold:** `open_long` = 0, at `terrain.max_level_gap_m`;
+  `unexplained_holes` = 0, at `tolerances.horizontal_m`.
+- **Basis:** Design proposal, no published anchor. Owner decision D-23. The
+  gap is a contract placeholder.
+- **Contract fields:** `terrain.max_level_gap_m`, `tolerances.horizontal_m`
+- **Script:** `evaluator/checks/check_terrain.py`
+- **Evidence:** `evidence/terrain.json`
+- **Not applicable when:** never
+- **Unknown when:** P6 does not pass; the contract has no
+  `terrain.max_level_gap_m` (`undecidable`).
+- **Feedback must state:** g; both counts; each group of open long
+  triangles with its longest side and the survey coordinates of its centre;
+  each unexplained hole with its area and centre; the reported figures.
+  Likely causes: the limit of the surveyed ground not applied or applied
+  with another value than the contract's, enclosed gaps left open, a line
+  beyond the levels stretching the terrain.
+
+### P11 — Fixed lines are terrain edges at their surveyed levels
+
+- **Requirements:** REQ-028, REQ-034
+- **Stage:** 1, 2
+- **Category:** positional accuracy
+- **Severity:** major
+- **Decided by:** code
+- **Method:** For each found entity of a fixed-line class (D4) with at least
+  two marks (D7), take the POLYLINE entities of E(f) of the feature that
+  claims it. (1) `marks_missed`: marks at whose foot those polylines have no
+  point within `tolerances.horizontal_m` in plan, or have a Z, interpolated
+  along the polyline, that differs from the mark's level by more than
+  `tolerances.terrain_fit_m`. (2) `segments_not_edges`: polyline segments
+  between the foot of the first and of the last mark along the trace (every
+  segment, when the trace is closed) that are not matched in the terrain
+  within `tolerances.grounding_stitched_m` (D5). A segment with a drape
+  point whose zT is `outside` is not counted. Report per class the lines,
+  the lines with marks, the marks, and the lines with one mark, which are
+  not measured.
+- **Threshold:** `marks_missed` = 0, at `tolerances.terrain_fit_m`;
+  `segments_not_edges` = 0, at `tolerances.grounding_stitched_m`.
+- **Basis:** Shared terrain edges follow the terrain-intersection method of
+  Yan et al. (ISPRS Annals 2019). The tolerances and the reach of a mark are
+  design proposals, no published anchor. Owner decisions D-08, D-12, D-14,
+  D-16 and D-18.
+- **Contract fields:** `survey.line_level_reach_m`,
+  `tolerances.terrain_fit_m`, `tolerances.grounding_stitched_m`,
+  `tolerances.horizontal_m`
+- **Script:** `evaluator/checks/check_features.py`
+- **Evidence:** `evidence/features.json`
+- **Not applicable when:** no found entity of a fixed-line class has two
+  marks.
+- **Unknown when:** P6 does not pass.
+- **Feedback must state:** R and whether it comes from `survey.line_level_reach_m` or from the
+  fallback of D7;
+  each failing line by feature ID, class and handle; each missed mark by
+  level handle, with the marked level, the line's level and the survey
+  coordinates; the first unmatched segment in survey coordinates. Likely
+  causes: line laid on the finished terrain instead of fixed in it, level
+  beside the line not carried to it, line fixed only between marks that are
+  close together.
+
+### P12 — A building is its outline, with the terrain cut away and flat ground inside
+
+- **Requirements:** REQ-029
+- **Stage:** 1, 2
+- **Category:** positional accuracy
+- **Severity:** major
+- **Decided by:** code
+- **Method:** For each found `building` entity, with its outline B and the
+  feature f that claims it, four conditions. (1) No terrain triangle has its
+  centroid inside B further than `tolerances.horizontal_m` from the
+  boundary. (2) E(f) holds at least one 3DFACE; every corner of every
+  3DFACE of E(f) is at one level L (highest minus lowest at most
+  `tolerances.level_match_m`). A face at another level is a wall or roof of
+  a solid. (3) L equals, within `tolerances.level_match_m`, one of two
+  values: the lowest vertex Z of the POLYLINE entities of E(f); the lowest
+  level that marks the outline (D7). (4) The scene's `terrain.cutouts`
+  level for f and its `dimensions.pad_level` value, moved to the survey
+  frame, equal L within `tolerances.level_match_m`. `buildings_failing`
+  counts the entities that fail a condition. Stage 2: the faces are those of
+  the model feature.
+- **Threshold:** `buildings_failing` = 0, at `tolerances.level_match_m` and
+  `tolerances.horizontal_m`.
+- **Basis:** Design proposal, no published anchor. Owner decisions D-15 and
+  D-17.
+- **Contract fields:** `survey.line_level_reach_m`,
+  `tolerances.level_match_m`, `tolerances.horizontal_m`
+- **Script:** `evaluator/checks/check_features.py`
+- **Evidence:** `evidence/features.json`
+- **Not applicable when:** no `building` entity is found.
+- **Unknown when:** P6 does not pass.
+- **Feedback must state:** each failing building by feature ID and handle;
+  the conditions it fails; the number and area of terrain triangles left
+  inside; L, the lowest outline vertex, the lowest mark and the scene's two
+  values. Likely causes: terrain not cut, ground set to another level than
+  the lowest, a solid built on the outline, ground faces not written.
+
+### P13 — The terrain holds no vertex the survey does not call for
+
+- **Requirements:** REQ-057, REQ-034
+- **Stage:** 1, 2
+- **Category:** positional accuracy
+- **Severity:** major
+- **Decided by:** code
+- **Method:** Each terrain vertex takes the first class that fits, with t =
+  `tolerances.horizontal_m` and distances in plan. `level`: within t of a
+  ground level of P2's deciding set, of any kind. `fixed_line`: within t of
+  the trace of a usable entity of a fixed-line class or of a `breakline`
+  entity with a level; or within half the wall's thickness plus t of the
+  trace of a usable `retaining_wall` entity, the thickness being the
+  claiming feature's `dimensions.thickness` value, or
+  `defaults.wall_thickness_m` when no feature claims it. `contour`, only
+  when contours shape the terrain (`survey.contours_use` absent or `build`):
+  within t of the trace of a contour with a level. `other`: every vertex
+  left. The allowance is the build log's `repair_points` (D4) when contours
+  shape the terrain, and zero otherwise. `unaccounted` is the number of
+  `other` vertices beyond the allowance. Report the count of each class, the
+  share of `other`, and `beside_walls`: the `other` vertices within half the
+  thickness or width plus t of the trace of a usable `wall` or `kerb`
+  entity.
+- **Threshold:** `unaccounted` = 0, at `tolerances.horizontal_m`.
+- **Basis:** Design proposal, no published anchor. Owner decision D-23.
+- **Contract fields:** `tolerances.horizontal_m`, `survey.contours_use`,
+  `defaults.wall_thickness_m`, `defaults.kerb_width_m`
+- **Script:** `evaluator/checks/check_terrain.py`
+- **Evidence:** `evidence/terrain.json`
+- **Not applicable when:** never
+- **Unknown when:** common unknowns only (D6).
+- **Feedback must state:** the terrain's vertex and triangle counts; the
+  count of each class; the allowance and where it comes from;
+  `unaccounted`; `beside_walls`; the survey coordinates of each cluster of
+  `other` vertices and the nearest source layer. Likely causes: wall or
+  kerb faces put into the terrain, a draped layer stitched into the terrain,
+  a line densified, a level the evaluator did not recover.
 
 ### L1 — Solids are closed and 2-manifold
 
-- **Requirements:** REQ-053, REQ-030, REQ-031
+- **Requirements:** REQ-053, REQ-031
+- **Stage:** 2
 - **Category:** logical consistency
 - **Severity:** blocker
 - **Decided by:** code
-- **Method:** For every feature of a solid class. Route A passes when the
-  SketchUp solid test in the audit is true. Route B passes when, for the
+- **Method:** For every feature of a solid class (D4). Route A passes when
+  the SketchUp solid test in the audit is true. Route B passes when, for the
   feature's object in `evidence/mesh/model.obj`, trimesh reports
   `is_watertight` true and one body, and the val3dity report holds none of
   the codes 101, 102, 104, 302, 303, 305, 306, 401. val3dity runs with snap
@@ -860,6 +1516,7 @@ through a shared definition are listed here once: `survey.drawing_units`
 ### L2 — Solid faces point outward
 
 - **Requirements:** REQ-053
+- **Stage:** 2
 - **Category:** logical consistency
 - **Severity:** blocker
 - **Decided by:** code
@@ -886,6 +1543,7 @@ through a shared definition are listed here once: `survey.drawing_units`
 ### L3 — Faces are planar
 
 - **Requirements:** REQ-053
+- **Stage:** 2
 - **Category:** logical consistency
 - **Severity:** blocker
 - **Decided by:** code
@@ -913,6 +1571,7 @@ through a shared definition are listed here once: `survey.drawing_units`
 ### L4 — No intersecting or duplicated solids
 
 - **Requirements:** REQ-041
+- **Stage:** 2
 - **Category:** logical consistency
 - **Severity:** blocker
 - **Decided by:** code
@@ -941,12 +1600,13 @@ through a shared definition are listed here once: `survey.drawing_units`
 - **Feedback must state:** each intersecting pair by feature IDs and
   classes; the overlap volume and depth; the label `duplicate` where it
   applies; the survey coordinates of the overlap's centre. Likely causes:
-  feature built twice, wall run through a building, overlapping outlines
+  feature built twice, two walls run through each other, overlapping lines
   extruded separately.
 
 ### L5 — Model root and grouping
 
 - **Requirements:** REQ-050, REQ-032
+- **Stage:** 2
 - **Category:** logical consistency
 - **Severity:** major
 - **Decided by:** code
@@ -969,6 +1629,7 @@ through a shared definition are listed here once: `survey.drawing_units`
 ### L6 — Trees are instances of shared definitions
 
 - **Requirements:** REQ-033, REQ-054
+- **Stage:** 2
 - **Category:** logical consistency
 - **Severity:** major
 - **Decided by:** code
@@ -987,21 +1648,178 @@ through a shared definition are listed here once: `survey.drawing_units`
   groups, the number of distinct definitions and the budget; the definition
   names with their instance counts.
 
+### L7 — The drawing lies over the survey and holds what the scene file holds
+
+- **Requirements:** REQ-056
+- **Stage:** 1
+- **Category:** logical consistency
+- **Severity:** blocker
+- **Decided by:** code
+- **Method:** Five conditions. (1) Units: the drawing's `insunits` is the
+  code of the drawing unit of D1 (1 in, 2 ft, 4 mm, 5 cm, 6 m). (2)
+  Coordinates: pair each ground level with the drawing terrain vertex
+  nearest to it in plan; `overlay_residual`, the length of the
+  component-wise median of level position minus vertex position, is at most
+  `tolerances.horizontal_m`. (3) Terrain: every scene triangle, with
+  `origin_offset` added, has a drawing triangle whose three corners match
+  its own (D3), and the reverse (`terrain_missing`, `terrain_extra`). (4)
+  Features: every scene feature has every scene segment, or its point,
+  realised (D3) (`features_not_drawn` for an empty E(f), `segments_missing`
+  otherwise). (5) Nothing else: every entity with a layer class other than
+  `terrain` belongs to a scene feature or matches a scene `top_levels`
+  point, and every scene `top_levels` point has such an entity
+  (`entities_without_feature`, `top_levels_missing`).
+- **Threshold:** 100% of the conditions hold: `overlay_residual` ≤
+  `tolerances.horizontal_m`; `terrain_missing`, `terrain_extra`,
+  `features_not_drawn`, `segments_missing`, `entities_without_feature` and
+  `top_levels_missing` = 0, at `tolerances.horizontal_m` and
+  `tolerances.level_match_m`.
+- **Basis:** Design proposal, no published anchor. The scene file is used
+  to join the drawing to the survey, so the two must agree.
+- **Contract fields:** `survey.drawing_units`, `tolerances.horizontal_m`,
+  `tolerances.level_match_m`
+- **Script:** `evaluator/checks/check_drawing.py`
+- **Evidence:** `evidence/drawing.json`
+- **Not applicable when:** never
+- **Unknown when:** condition (2) has no pair and the others hold
+  (`undecidable`).
+- **Feedback must state:** which conditions failed; both unit codes; the
+  median residual vector and the number of pairs; each count; the features
+  not drawn by ID and class; the entities without a feature by index, type
+  and layer; the survey coordinates of the first triangle on each side.
+  Likely causes: drawing written from another scene file, drawing left at
+  the local origin, unit header not set, an entity type the reader does not
+  support.
+
+### L8 — Interpolated ground is marked as interpolated
+
+- **Requirements:** REQ-042
+- **Stage:** 1
+- **Category:** logical consistency
+- **Severity:** blocker
+- **Decided by:** code
+- **Method:** Four counts. `long_unmarked`: long triangles (D5) that are not
+  on `3D-TERRAIN-INTERPOLATED`. `scene_differs`: with triangles matched as
+  in L7, the drawing triangles on that layer whose scene triangle is not in
+  scene `terrain.interpolated_triangles`, plus the scene triangles listed
+  there whose drawing triangle is not on that layer. `log_differs`: 1 when
+  the build log's `interpolated_triangles` (D4) is not the number of drawing
+  triangles on that layer, plus 1 when its `interpolated_area_m2` differs
+  from their summed plan area by more than half a unit of the last decimal
+  place the log writes. `foreign_entities`: entities on that layer that are
+  not terrain triangles. Reported without deciding, from the survey's own
+  gap model (D5): `unmarked_in_gap`, the triangles not on that layer whose
+  centroid lies in its gap region, and `marked_outside_gap`, the triangles
+  on that layer that are not long and whose centroid lies outside it.
+- **Threshold:** `long_unmarked` = 0, at `terrain.max_level_gap_m`;
+  `scene_differs`, `log_differs` and `foreign_entities` = 0.
+- **Basis:** Design proposal, no published anchor. Owner decision D-23.
+- **Contract fields:** `terrain.max_level_gap_m`
+- **Script:** `evaluator/checks/check_terrain.py`
+- **Evidence:** `evidence/terrain.json`
+- **Not applicable when:** never
+- **Unknown when:** P6 does not pass; the contract has no
+  `terrain.max_level_gap_m` (`undecidable`).
+- **Feedback must state:** the number and plan area of triangles on the
+  interpolated layer, in the scene list and in the build log; the four
+  counts; the survey coordinates of each group of long unmarked triangles;
+  the two reported figures, with the words "by the evaluator's own model of
+  the gaps; a person should look" when either is above zero. Likely causes:
+  interpolated triangles written to the surveyed layer, scene list not
+  updated after the terrain was cut, gap limit differing from the contract.
+
+### L9 — The file for SketchUp holds what the drawing holds
+
+- **Requirements:** REQ-058, REQ-042, REQ-007
+- **Stage:** 1
+- **Category:** logical consistency
+- **Severity:** blocker
+- **Decided by:** code
+- **Method:** The script reads `round-<n>/build/model.dae` as XML, without
+  SketchUp, records its SHA-256 as `dae_sha256`, and compares it with the
+  drawing of D3. A position of the file is moved to the survey frame by
+  adding scene `origin_offset`; "match" is as in D3. A group is a `node` of
+  the visual scene with one `instance_geometry`. Its name is the node's
+  `name`, compared upper-cased. Its triangles and line segments are those of
+  every `triangles` and `lines` element of that geometry. The material of a
+  triangle is the `name` of the `material` that the `material` symbol of its
+  element is bound to in the node. Matching is by existence: several drawing
+  entities may match one element of the file. Eight conditions. (1) File: it
+  exists and parses; the root element is `COLLADA` in the namespace
+  `http://www.collada.org/2005/11/COLLADASchema`; the `scene` element
+  instances a visual scene that exists; every `instance_geometry` names a
+  geometry that exists; every index is below the number of positions of its
+  geometry; no mesh holds a primitive element other than `triangles` and
+  `lines` (`file_errors`). (2) Units and axes: the `unit` element of `asset`
+  has `meter` equal to 1, `up_axis` is `Z_UP`, and no node holds a `matrix`,
+  `translate`, `rotate` or `scale` element (`frame_errors`). (3) Local
+  coordinates: `dae_extent` is the largest plan distance from the origin to
+  a position of the file as written. `offset_residual` pairs each position
+  of the group `3D-TERRAIN`, moved to the survey frame, with the drawing
+  terrain vertex nearest to it in plan, and is the length of the
+  component-wise median of position minus vertex in X, Y and Z. It shows
+  that scene `origin_offset` is the offset back to survey coordinates. (4)
+  Groups: there is exactly one group named `3D-TERRAIN` and exactly one for
+  each drawing layer, other than the two terrain layers, that holds an
+  entity, named as the layer; there is no other group (`groups_missing`,
+  `groups_extra`). (5) Terrain: every drawing terrain triangle has a
+  triangle in the group `3D-TERRAIN` whose corners match its own in the same
+  cyclic order, and the reverse (`dae_terrain_missing`,
+  `dae_terrain_extra`). (6) Interpolated ground: for each pair of (5), the
+  material is `3D-TERRAIN-INTERPOLATED` when the drawing triangle is on that
+  layer and `3D-TERRAIN` otherwise (`material_differs`). (7) Faces: each
+  3DFACE on another layer has its triangles in the group of its layer: for
+  three corners, one triangle whose corners match in the same cyclic order;
+  for four corners a, b, c, d, the pair abc and acd or the pair abd and bcd
+  (`faces_missing`). A triangle of such a group that no drawing face uses is
+  counted in `faces_extra`. (8) Lines and points: each segment between
+  consecutive vertices at different positions of a POLYLINE, with the
+  closing segment of a closed one, has a line segment in the group of its
+  layer whose two ends match its own, in either direction
+  (`dae_segments_missing`). Each POINT has two line segments in the group of
+  its layer whose midpoints match it (`points_missing`). A line segment of a
+  group that is neither is counted in `segments_extra`.
+- **Threshold:** 100% of the conditions hold: `file_errors` and
+  `frame_errors` = 0; `dae_extent` ≤ `intake.max_origin_distance_m`;
+  `offset_residual` ≤ `tolerances.horizontal_m`; `groups_missing`,
+  `groups_extra`, `dae_terrain_missing`, `dae_terrain_extra`,
+  `material_differs`, `faces_missing`, `faces_extra`,
+  `dae_segments_missing`, `points_missing` and `segments_extra` = 0, at
+  `tolerances.horizontal_m` and `tolerances.level_match_m`.
+- **Basis:** Design proposal, no published anchor. Owner decision D-28.
+  Reading the file stands in for opening it: that SketchUp opens it is not
+  tested.
+- **Contract fields:** `intake.max_origin_distance_m`,
+  `tolerances.horizontal_m`, `tolerances.level_match_m`
+- **Script:** `evaluator/checks/check_dae.py`
+- **Evidence:** `evidence/dae.json`
+- **Not applicable when:** never
+- **Unknown when:** common unknowns only (D6). A missing `model.dae` is a
+  `fail` of condition (1), not an `unknown`.
+- **Feedback must state:** which conditions failed; for (1) and (2) each
+  error with the element it is in; `dae_extent`, the scene offset, the
+  median residual vector and the number of pairs; the groups missing and
+  extra by name; each count by group; the survey coordinates of the first
+  missing and the first extra item of each group. Likely causes: file
+  written from another scene than the drawing, file left in survey
+  coordinates, interpolated triangles under the terrain material, a layer
+  left out of the file, `model.dae` not written this round.
+
 ### T1 — Tags match the confirmed class
 
 - **Requirements:** REQ-051, REQ-036
+- **Stage:** 2
 - **Category:** thematic accuracy
 - **Severity:** major
 - **Decided by:** code
 - **Method:** Four counts. (1) Features whose tag is not the `class_tags`
   entry of their expected class. The expected class is the derived class
-  shared by the feature's geometry-bearing handles that have a feature
-  class; when they disagree the feature is a mismatch; when none has a
-  feature class, it is the `class` in `survey_source` and the feature is
-  listed under `heuristic_class`. (2) Terrain entities whose tag is not
-  `class_tags.terrain`. (3) Tags in the model that are not in `tags`, the
-  built-in untagged layer excepted. (4) Purgeable items: tags with no
-  entity, materials with no use, definitions with no instance.
+  shared by the feature's usable handles; when they disagree the feature is
+  a mismatch; when none is usable, it is the `class` in `survey_source` and
+  the feature is listed under `heuristic_class`. (2) Terrain entities whose
+  tag is not `class_tags.terrain`. (3) Tags in the model that are not in
+  `tags`, the built-in untagged layer excepted. (4) Purgeable items: tags
+  with no entity, materials with no use, definitions with no instance.
 - **Threshold:** every count = 0.
 - **Basis:** Design proposal, no published anchor.
 - **Contract fields:** `class_tags`, `tags`
@@ -1015,60 +1833,69 @@ through a shared definition are listed here once: `survey.drawing_units`
 
 ### T2 — Dimensions and their provenance
 
-- **Requirements:** REQ-030, REQ-031, REQ-033, REQ-038
+- **Requirements:** REQ-031, REQ-032, REQ-033, REQ-038
+- **Stage:** 1, 2
 - **Category:** thematic accuracy
 - **Severity:** major
 - **Decided by:** code
-- **Method:** t = `tolerances.dimension_m`. For each feature and each entry
-  of its `survey_source` `dimensions`: (a) Required entries exist:
-  `building` `height`; `wall`, `retaining_wall` and `fence` `height` and
-  `thickness`; `hedge` `height` and `width`; `kerb` `width`; `tree` `height`
-  and `crown_diameter`. (b) An `assumed` entry has `source`
-  `contract:defaults.<field>` naming its default in D4, and its value equals
-  that default within t. An assumed entry with no default in D4 fails. (c) A
-  `measured` entry has a `source` of `handle:<handle>` or
-  `schedule:<row>:<column>`. The handle names a TEXT, MTEXT or INSERT in the
-  survey index whose text or attribute values contain a decimal number equal
-  to the value within t, as written or after the drawing-unit factor; or a
-  CIRCLE whose diameter equals the value within t. A schedule reference
-  names a cell of the tree schedule holding such a number. Otherwise the
-  entry fails as "measured without a verifiable source". (d) The geometry
-  realises the value within t: building `height` is the highest minus the
-  lowest vertex Z; wall, retaining-wall, fence and hedge `height` is the
-  highest minus the lowest vertex Z in every plan cluster; tree `height` is
-  the Z extent of the instance and `crown_diameter` the largest plan
-  distance between two of its vertices. `thickness`, `width` and
-  `stem_diameter` are not measured on geometry. (e) The set of assumed
-  entries equals the set in the build log's `assumed_dimensions`. The
-  verdict's `assumed_dimensions` lists every assumed entry as
-  `<feature_id>:<dimension>=<value>` whatever the status.
-- **Threshold:** 0 entries fail (a) to (e), at `tolerances.dimension_m`.
+- **Method:** t = `tolerances.dimension_m`; fw and fd are the written-unit
+  and drawing-unit factors (D1). For each scene feature and each entry of
+  its `dimensions`, other than `pad_level` (P12) and `water_level` (P8): (a)
+  Required entries exist: `wall`, `retaining_wall` and `fence` `height` and
+  `thickness`; `hedge` `height` and `width`; `kerb` `width`. (b) An
+  `assumed` entry has `source` `contract:defaults.<field>` naming its
+  default in D4, and its value equals that default within t. An assumed
+  entry with no default in D4 fails. (c) A `measured` entry has a `source`
+  of `handle:<handle>` or `schedule:<row>:<column>`. The handle names a
+  TEXT, MTEXT or INSERT whose text or attribute values hold a number n with
+  |n × fw − value| ≤ t; or a CIRCLE whose diameter, or an LWPOLYLINE whose
+  constant width, times fd equals the value within t. A schedule reference
+  names a cell of the tree schedule holding the value within t. Otherwise
+  the entry fails as "measured without a verifiable source".
+  `stem_diameter` is not tested under (c). An entry of provenance `derived`
+  fails. (d) The geometry realises the height of an upright feature: for
+  each scene segment, E(f) holds a 3DFACE with both scene points among its
+  corners and two more corners that lie within `tolerances.horizontal_m` of
+  them in plan and above them by the height within t. (e) The set of
+  assumed entries equals the set in the build log's `assumed_dimensions`.
+  (f) Stage 1: the face of (d) is on a layer whose `assumed` flag (D3) is
+  true when the height is `assumed` and false when it is `measured`.
+  `entries_failing` counts the entries that fail (a) to (f). The verdict's
+  `assumed_dimensions` lists every assumed entry as
+  `<feature_id>:<dimension>=<value>` whatever the status. Stage 2: `tree`
+  needs `height` and `crown_diameter`; (d) measures the Z extent of the
+  feature in every plan cluster, and of a tree its Z extent and largest plan
+  width.
+- **Threshold:** `entries_failing` = 0, at `tolerances.dimension_m`.
 - **Basis:** Design proposal, no published anchor. The defaults are contract
-  placeholders. The 0.8 m mean absolute error in Biljecki et al. 2017 is a
-  benchmark for inferred building heights and is not a tolerance here.
-- **Contract fields:** `tolerances.dimension_m`, `defaults`,
-  `survey.tree_schedule`
-- **Script:** `evaluator/checks/check_dimensions.py`
-- **Evidence:** `evidence/dimensions.json`
-- **Not applicable when:** the model has no feature.
+  placeholders.
+- **Contract fields:** `tolerances.dimension_m`, `tolerances.horizontal_m`,
+  `defaults`, `survey.tree_schedule`, `survey.written_units`
+- **Script:** `evaluator/checks/check_features.py`
+- **Evidence:** `evidence/features.json`
+- **Not applicable when:** no scene feature has a class listed in D4's table
+  of dimensions.
 - **Unknown when:** common unknowns only (D6).
 - **Feedback must state:** each failing entry by feature ID, class and
-  dimension; its value, provenance and source; which of (a) to (e) failed;
+  dimension; its value, provenance and source; which of (a) to (f) failed;
   the contract default for (b); what was found at the source for (c); the
-  measured extent for (d). Likely causes: default applied but marked
-  measured, annotation read from the wrong text, instance scaled on one
-  axis, height taken from the wrong ground level.
+  height found for (d); the layer for (f); and the number of assumed entries
+  by class and dimension. Likely causes: default applied but marked
+  measured, note read from the wrong text or in the wrong unit, height taken
+  from the wrong ground level, assumed height written to the layer for
+  measured heights.
 
 ### T3 — Source attributes on every feature
 
 - **Requirements:** REQ-052
+- **Stage:** 2
 - **Category:** thematic accuracy
 - **Severity:** major
 - **Decided by:** code
 - **Method:** For each feature, `survey_source` (keys as in D4) satisfies
   six conditions. (1) `feature_id` equals the `id` of exactly one scene
   feature. (2) `handles` is not empty and every entry is in the survey
-  index. (3) `layer` is the DXF layer of the first handle. (4) `class` is a
+  index. (3) `layer` is the layer of the first handle. (4) `class` is a
   feature class and equals the scene feature's. (5) `rule` is not empty and
   equals the scene feature's `source.rule`. (6) `dimensions` parses and
   equals the scene feature's `dimensions`.
@@ -1085,6 +1912,7 @@ through a shared definition are listed here once: `survey.drawing_units`
 ### T4 — Model units and coordinate reference
 
 - **Requirements:** REQ-055
+- **Stage:** 2
 - **Category:** thematic accuracy
 - **Severity:** major
 - **Decided by:** code
@@ -1107,96 +1935,267 @@ through a shared definition are listed here once: `survey.drawing_units`
 - **Feedback must state:** the model's unit and the contract's; the EPSG
   code and base point in the contract, in the scene file and in the model.
 
+### T5 — Level layers act only in their confirmed role
+
+- **Requirements:** REQ-013, REQ-011
+- **Stage:** 1
+- **Category:** thematic accuracy
+- **Severity:** blocker
+- **Decided by:** code
+- **Method:** The role of a level is its derived class under the confirmed
+  layer map (D2), never its layer's name. (1) The layer map's `confirmed`
+  key is true. (2) `undecided`: entities whose derived class is
+  `level_layer`; the build should have stopped. (3) `top_in_terrain`: levels
+  of role `top` with a terrain vertex within `tolerances.horizontal_m` in
+  plan and `tolerances.level_match_m` in Z, and no ground level within
+  `tolerances.horizontal_m` in plan. (4) `ignored_in_terrain`: the same for
+  levels of role `ignored`. (5) `claimed_as_ground`: handles of levels of
+  role `top` or `ignored` in scene `terrain.inputs.spot_levels`. Report the
+  number of levels by layer and role.
+- **Threshold:** condition (1) holds; `undecided`, `top_in_terrain`,
+  `ignored_in_terrain` and `claimed_as_ground` = 0, at
+  `tolerances.horizontal_m` and `tolerances.level_match_m`.
+- **Basis:** Design proposal, no published anchor. Owner decisions D-05 and
+  D-06.
+- **Contract fields:** `classification.layer_map`, `tolerances.horizontal_m`,
+  `tolerances.level_match_m`
+- **Script:** `evaluator/checks/check_terrain.py`
+- **Evidence:** `evidence/terrain.json`
+- **Not applicable when:** never
+- **Unknown when:** common unknowns only (D6).
+- **Feedback must state:** which condition failed; the layers with no role;
+  each level found in the terrain by handle, layer, role, level and survey
+  coordinates. Likely causes: a layer taken for ground levels because of its
+  name, coping levels built into the terrain, mapping not confirmed for this
+  survey.
+
+### T6 — Drawing layers follow class and treatment
+
+- **Requirements:** REQ-056, REQ-014, REQ-036, REQ-033
+- **Stage:** 1
+- **Category:** thematic accuracy
+- **Severity:** major
+- **Decided by:** code
+- **Method:** Five counts over the entities of D3. `bad_prefix`: entities
+  whose layer name does not begin `3D-`. `no_class`: entities on a layer
+  with no layer class that is not named in `context_entities`.
+  `wrong_layer`: entities with a layer class that belong to a scene feature
+  and to none whose class is the layer class, so that one layer holds two
+  classes.
+  `extruded`: 3DFACE entities whose layer class is not extruded in stage 1
+  (D4): draped layers, kerbs, boundaries, service covers and trees are
+  linework or points. `unsupported`: entities that are not a 3DFACE, a
+  POLYLINE or a POINT. Report the layers with their layer class, entity
+  types and counts.
+- **Threshold:** every count = 0.
+- **Basis:** Design proposal, no published anchor. Owner decisions D-07 and
+  D-20. The layer names `3D-<CLASS>` are this file's reading of REQ-056.
+- **Contract fields:** `context_entities`
+- **Script:** `evaluator/checks/check_drawing.py`
+- **Evidence:** `evidence/drawing.json`
+- **Not applicable when:** never
+- **Unknown when:** common unknowns only (D6).
+- **Feedback must state:** the five counts; each offending layer with its
+  entity count and the class of the features on it; the first offending
+  entity of each layer by index, type and survey coordinates. Likely causes:
+  two classes written to one layer, a draped class extruded, a layer named
+  outside the `3D-<CLASS>` rule.
+
+### T7 — Wall tops run between surveyed coping heights
+
+- **Requirements:** REQ-039
+- **Stage:** 1, 2
+- **Category:** thematic accuracy
+- **Severity:** major
+- **Decided by:** code
+- **Method:** The coping heights are the levels of role `top` (D2) that mark
+  (D7) a found `wall` or `retaining_wall` entity. For each such wall, with
+  its marks in order and the faces of E(f): (1) `tops_missed`: marks where
+  the top edge of the face over the mark's foot, interpolated along the
+  edge, differs from the coping level by more than `tolerances.dimension_m`.
+  (2) `tops_not_between`: top corners of faces lying between two consecutive
+  marks whose Z differs by more than `tolerances.dimension_m` from the
+  level interpolated between the two coping levels by chainage. Beyond the
+  first and last mark, and on a wall with no mark, nothing is measured
+  (Q-03). Text on a `note` layer is not read as a coping height (T-135).
+  Whatever the status, `measured` carries the number of levels of role
+  `top`, the number that mark a wall, and the walls by height provenance.
+  When the criterion is not applicable its `feedback` is: "The layer map
+  identifies no coping height on a wall. Wall tops were not compared with
+  the survey; T2 lists the walls whose height is assumed."
+- **Threshold:** `tops_missed` = 0 and `tops_not_between` = 0, at
+  `tolerances.dimension_m`.
+- **Basis:** Design proposal, no published anchor. Owner decision D-21.
+  REQ-039 is not built yet.
+- **Contract fields:** `survey.line_level_reach_m`,
+  `tolerances.dimension_m`
+- **Script:** `evaluator/checks/check_features.py`
+- **Evidence:** `evidence/features.json`
+- **Not applicable when:** no level of role `top` marks a found wall. This
+  includes a layer map that gives no layer the class `top_level`.
+- **Unknown when:** common unknowns only (D6).
+- **Feedback must state:** R and whether it comes from `survey.line_level_reach_m` or from the
+  fallback of D7;
+  each failing wall by feature ID and handle; each coping level by handle,
+  with its level, the wall top there and the survey coordinates. Likely
+  cause: wall built at one height above the ground.
+
+### T8 — Levels the survey review left out are named by the drawing
+
+- **Requirements:** REQ-015, REQ-016
+- **Stage:** 1
+- **Category:** thematic accuracy
+- **Severity:** blocker
+- **Decided by:** code
+- **Method:** X is the set of handles in the `handles` lists of the build
+  log's `survey_review.decided` (D4): the levels the builder says its review
+  left out. Q is the same for `survey_review.questions`. Six counts.
+  `not_a_level`: handles in X or Q that are not the handle of a ground level
+  of kind `spot` (D2). `no_reason`: handles in X whose `decided` entry has
+  an empty `decision` or `basis`, or that scene `excluded_outliers` does not
+  list with a non-empty `reason`. `in_terrain`: levels in X with a terrain
+  vertex within `tolerances.horizontal_m` in plan and
+  `tolerances.level_match_m` in Z, unless a ground level outside X lies
+  within the same two distances of that vertex. `not_named`: levels in X
+  that are not named (D8); such a level was left out on some other ground,
+  which REQ-016 forbids. `questions_incomplete`: entries of `questions` with
+  an empty `question`, `default` or `handles`. `asked_and_left_out`: handles
+  in both Q and X. The script writes `confirmed_not_ground`: the handles in
+  X that are ground levels of kind `spot` and are named. P2 leaves these,
+  and no other level the builder left out, out of its deciding set. A level
+  in Q stays in that set, so P2 measures that it was kept. Report, without
+  deciding: for each level in X, the label that names it with its distance,
+  and `stand_off`, the level minus the Z of the terrain vertex nearest to it
+  in plan; the number of naming labels; the named ground levels that are not
+  in X (`named_and_kept`); and the build log's `not_ground` and `questions`
+  counts (D4), with whether they equal the sizes of X and Q.
+- **Threshold:** `not_a_level`, `no_reason`, `in_terrain`, `not_named`,
+  `questions_incomplete` and `asked_and_left_out` = 0, at
+  `tolerances.horizontal_m` and `tolerances.level_match_m`, with
+  `survey.level_label_reach_m` as the reach of a label and
+  `survey.level_label_match_m` as its allowance.
+- **Basis:** Design proposal, no published anchor. Owner decisions D-26 and
+  D-27.
+- **Contract fields:** `tolerances.horizontal_m`, `tolerances.level_match_m`,
+  `survey.level_label_reach_m`, `survey.level_label_match_m`,
+  `survey.written_units`
+- **Script:** `evaluator/checks/check_review.py`
+- **Evidence:** `evidence/review.json`
+- **Not applicable when:** never
+- **Unknown when:** common unknowns only (D6).
+- **Feedback must state:** the sizes of X and Q; the six counts; whether the
+  reach of a label comes from the contract or from the fallback of D8; each
+  offending level by handle, layer, level and survey coordinates, with the
+  builder's reason, the nearest naming label with its text and distance, and
+  `stand_off`; for `in_terrain` the vertex. Likely causes: level left out
+  for standing off its neighbours with no label beside it, label matched to
+  another level, level listed as left out and still triangulated, question
+  written without its default.
+
 ### M1 — Model stays within its budgets
 
 - **Requirements:** REQ-054
+- **Stage:** 1, 2
 - **Category:** budget
 - **Severity:** major
 - **Decided by:** code
-- **Method:** Compare the audit's expanded totals (D3) of faces, edges and
-  component instances, and the number of materials in the model, with their
-  budgets. Report the face count by class and for the terrain.
-- **Threshold:** faces ≤ `budgets.max_faces`; edges ≤ `budgets.max_edges`;
-  component instances ≤ `budgets.max_component_instances`; materials ≤
-  `budgets.max_materials`.
+- **Method:** Stage 1: `faces` is the number of 3DFACE entities in the
+  drawing, on every layer; only the face budget applies. Report `faces` by
+  layer class, and the ten features with the most faces. Stage 2: compare
+  the audit's expanded totals of faces, edges and component instances, and
+  the number of materials, with their budgets.
+- **Threshold:** faces ≤ `budgets.max_faces`; in stage 2 also edges ≤
+  `budgets.max_edges`; component instances ≤
+  `budgets.max_component_instances`; materials ≤ `budgets.max_materials`.
 - **Basis:** Contract placeholders. No vendor publishes a numeric limit.
 - **Contract fields:** `budgets.max_faces`, `budgets.max_edges`,
   `budgets.max_component_instances`, `budgets.max_materials`
-- **Script:** `evaluator/checks/check_budget.py`
-- **Evidence:** `evidence/budget.json`
+- **Script:** `evaluator/checks/check_drawing.py` (stage 1);
+  `evaluator/checks/check_structure.py` (stage 2)
+- **Evidence:** `evidence/drawing.json` (stage 1); `evidence/structure.json`
+  (stage 2)
 - **Not applicable when:** never
 - **Unknown when:** common unknowns only (D6).
 - **Feedback must state:** each count with its budget and the excess; the
-  face count by class and for the terrain; the objects with the most faces.
-  Likely causes: terrain not decimated, 3D trees where the contract asks for
-  2D, curves segmented finely.
+  face count by layer class and for the terrain; the features with the most
+  faces. Likely causes: outlines drawn with very many points, wall faces in
+  the terrain, terrain not decimated.
 
-### X1 — Contract is valid and unchanged
+### X1 — Contract is valid and its tolerances are unchanged
 
 - **Requirements:** REQ-061
+- **Stage:** 1, 2
 - **Category:** process
 - **Severity:** blocker
 - **Decided by:** code
 - **Method:** (1) `contract.yaml` validates against
-  `contracts/schemas/job-contract.schema.json`; count the schema errors. (2)
-  Counted only above round 1: the SHA-256 of `contract.yaml` equals the
-  contract hash in `round-1/eval/evidence/inputs.json`. The check reads the
-  whole file and no single field.
-- **Threshold:** 0 schema errors; 0 hash differences.
+  `contracts/schemas/job-contract.schema.json`; `schema_errors` counts the
+  errors. (2) Counted only above the baseline round (D0):
+  `tolerances_changed` is 1 when the hash of the contract's `tolerances`
+  section differs from the baseline round's, and 0 otherwise. Report,
+  without deciding, the other top-level keys whose hash differs
+  (`changed_sections`).
+- **Threshold:** `schema_errors` = 0; `tolerances_changed` = 0.
 - **Basis:** Design proposal, no published anchor. Thresholds fixed before
   the build are what make the evaluator independent.
-- **Contract fields:** none
+- **Contract fields:** `tolerances`
 - **Script:** `evaluator/checks/check_process.py`
 - **Evidence:** `evidence/process.json`
 - **Not applicable when:** never
-- **Unknown when:** above round 1, `round-1/eval/evidence/inputs.json` is
-  missing (`evaluator-environment`).
-- **Feedback must state:** the schema errors with their paths; both hashes;
-  and that no other threshold in this verdict can be relied on.
+- **Unknown when:** the baseline round's `evidence/inputs.json` cannot be
+  read (`evaluator-environment`).
+- **Feedback must state:** the schema errors with their paths; the
+  tolerances that differ, with both values; `changed_sections`; and, when
+  (1) or (2) fails, that no threshold in this verdict can be relied on.
 
 ### X2 — The evaluator worked on an unchanged copy with unchanged rules
 
 - **Requirements:** REQ-063
+- **Stage:** 1, 2
 - **Category:** process
 - **Severity:** blocker
 - **Decided by:** code
-- **Method:** Count mismatches among four comparisons. (1) The SHA-256 of
-  `eval/model.skp` equals that of `build/model.skp` at copy time. (2) Both
-  hashes are the same again after the last check. (3) The path recorded in
-  the model audit is the copy's and the audit's `Model#modified?` is false.
-  (4) Counted only above round 1: the digest of protected folders in
-  `evidence/inputs.json` equals the one recorded in round 1.
-- **Threshold:** 0 mismatches.
+- **Method:** `mismatches` counts the comparisons that fail. (1) The
+  SHA-256 of the copy equals that of the delivered model at copy time. (2)
+  Both hashes are the same again after the last check. (3) Counted only
+  above the baseline round: `protected_digest` equals the baseline round's.
+  (4) Counted only above the baseline round: the job's stage (D0) equals the
+  baseline round's. (5) Stage 2 only: the path recorded in the model audit
+  is the copy's and the audit's `Model#modified?` is false.
+- **Threshold:** `mismatches` = 0.
 - **Basis:** Design proposal, no published anchor.
-- **Contract fields:** none
+- **Contract fields:** `stage`
 - **Script:** `evaluator/checks/check_process.py`
 - **Evidence:** `evidence/process.json`
 - **Not applicable when:** never
-- **Unknown when:** above round 1, `round-1/eval/evidence/inputs.json` is
-  missing (`evaluator-environment`).
+- **Unknown when:** the baseline round's `evidence/inputs.json` cannot be
+  read (`evaluator-environment`).
 - **Feedback must state:** which comparison failed, with both values; for
-  (4) the files whose hash changed; and, when (1), (2) or (3) fails, that
-  the verdict does not describe the submitted model.
+  (3) the files whose hash changed; for (4) both stages and how each was
+  decided; and, when (1), (2) or (5) fails, that the verdict does not
+  describe the submitted model.
 
 ### X3 — The withheld levels are the selector's
 
 - **Requirements:** REQ-023, REQ-067
+- **Stage:** 1, 2
 - **Category:** process
 - **Severity:** blocker
 - **Decided by:** code
-- **Method:** (1) Scene `build_kind` equals the build kind the orchestrator
-  gave. (2) Validation build: `evaluator/select_holdout.py`, run on the
-  survey index with `validation.holdout_fraction` and
+- **Method:** `conditions_failing` counts these. (1) Scene `build_kind`
+  equals the build kind the orchestrator gave. (2) Validation build with
+  `validation.holdout_fraction` above zero: `evaluator/select_holdout.py`,
+  run on the survey index with `validation.holdout_fraction` and
   `validation.holdout_seed`, returns exactly the handles in `holdout.json`.
-  (3) Validation build: scene `withheld_levels` equals that set, and no
-  withheld handle is in scene `terrain.inputs`. (4) Delivery build: scene
-  `withheld_levels` is absent or empty. Conditions for the other build kind
-  are not counted. The selector takes the spot levels of the survey index
-  that are not vertices of the plan convex hull of all levels, sorts them by
-  handle, shuffles them with a generator seeded by
-  `validation.holdout_seed`, and returns the first
+  (3) The same build: scene `withheld_levels` equals that set, and no
+  withheld handle is in scene `terrain.inputs`. (4) Delivery build, or
+  `validation.holdout_fraction` zero: scene `withheld_levels` is absent or
+  empty. Conditions for the other case are not counted. The selector takes
+  the ground levels of kind `spot` that are not vertices of the plan convex
+  hull of all ground levels, sorts them by handle, shuffles them with a
+  generator seeded by `validation.holdout_seed`, and returns the first
   floor(`validation.holdout_fraction` × count).
-- **Threshold:** 0 counted conditions fail.
+- **Threshold:** `conditions_failing` = 0.
 - **Basis:** Design proposal, no published anchor. Withholding checkpoints
   the surface never saw is what makes P3 an accuracy test in the sense of
   the ASPRS standard.
@@ -1205,7 +2204,8 @@ through a shared definition are listed here once: `survey.drawing_units`
 - **Script:** `evaluator/checks/check_process.py`
 - **Evidence:** `evidence/process.json`
 - **Not applicable when:** never
-- **Unknown when:** common unknowns only (D6).
+- **Unknown when:** condition (2) is counted and
+  `evaluator/select_holdout.py` does not exist (`evaluator-environment`).
 - **Feedback must state:** which condition failed; the handles in one set
   and not the other; both build kinds for (1). Likely causes: build used
   every level, builder chose its own holdout, `holdout.json` edited after
@@ -1214,33 +2214,39 @@ through a shared definition are listed here once: `survey.drawing_units`
 ### X4 — The delivery build repeats the validation build
 
 - **Requirements:** REQ-067
+- **Stage:** 1, 2
 - **Category:** process
 - **Severity:** blocker
 - **Decided by:** code
 - **Method:** Compare with round n − 1 through the evaluator's own records
-  (`round-<n-1>/eval/verdict.json` and `evidence/inputs.json`). Count the
-  differences. (1) That verdict has `build_kind` `validation` and `verdict`
-  `PASS`. (2) `spec_version` and the contract hash are the same. (3) Scene
-  `pipeline_parameters_sha256` is the same. (4) The scene snapshots hold the
-  same feature IDs, and for each: the same `class`, `source.handles` and
-  `dimensions`, the same number of `geometry.points`, and each point within
-  `tolerances.horizontal_m` of its counterpart in plan. (5) Scene
-  `terrain.decimated` is the same.
-- **Threshold:** 0 differences, at `tolerances.horizontal_m`.
+  (`round-<n-1>/eval/verdict.json` and `evidence/inputs.json`).
+  `differences` counts these. (1) That verdict has `build_kind` `validation`
+  and `verdict` `PASS`. (2) `spec_version` and `contract_sha256` are the
+  same. (3) Scene `pipeline_parameters_sha256` is the same. (4) The scene
+  snapshots hold the same feature IDs, and for each: the same `class`,
+  `source.handles` and `dimensions`, the same number of `geometry.points`,
+  and each point within `tolerances.horizontal_m` of its counterpart in
+  plan. (5) Scene `terrain.decimated` is the same.
+- **Threshold:** `differences` = 0, at `tolerances.horizontal_m`.
 - **Basis:** Design proposal, no published anchor. A validation result
   transfers only when nothing but the withheld levels changed.
-- **Contract fields:** `tolerances.horizontal_m`
+- **Contract fields:** `tolerances.horizontal_m`,
+  `validation.holdout_fraction`
 - **Script:** `evaluator/checks/check_process.py`
 - **Evidence:** `evidence/process.json`
-- **Not applicable when:** the build kind is `validation`.
-- **Unknown when:** the records of round n − 1 are missing
-  (`evaluator-environment`).
+- **Not applicable when:** the build kind is `validation`, or
+  `validation.holdout_fraction` is zero.
+- **Unknown when:** `evaluator/select_holdout.py` does not exist, so that
+  no validation build can be made (`evaluator-environment`); the records of
+  round n − 1 exist and cannot be read (`evaluator-environment`).
 - **Feedback must state:** each difference by feature ID and field, with
-  both values; for (1) to (3) both values.
+  both values; for (1) to (3) both values; and, when (1) fails, the words
+  "the contract asks for a validation build before delivery".
 
 ### V1 — Visual screen from fixed cameras
 
 - **Requirements:** REQ-020, REQ-040, REQ-041, REQ-053
+- **Stage:** 2
 - **Category:** visual
 - **Severity:** advisory
 - **Decided by:** vision
@@ -1249,13 +2255,13 @@ through a shared definition are listed here once: `survey.drawing_units`
   view, four obliques from the north-east, south-east, south-west and
   north-west, and an eye-level view, each zoomed to the model extents.
   Answer one question per image set with `yes`, `no` or `unknown`. Plan, Q1:
-  "Does a road or paved surface run across a building?" Obliques, Q2: "Is
+  "Does a wall or fence run across a building outline?" Obliques, Q2: "Is
   any object visibly detached from the ground or buried in it?" Q3: "Is any
   part of the terrain missing, spiked or folded?" Q4: "Does any surface show
   the back-face colour?" Eye level, Q5: "Is the view empty?" Do not estimate
   a distance, a level or a count from an image. Each `yes` names the code
-  criteria to read again: Q1 → L4, P1; Q2 → P5; Q3 → P6, P4; Q4 → L2; Q5 →
-  C1, G2. The status is `fail` when an answer is `yes`, `unknown` when none
+  criteria to read again: Q1 → L4, P1; Q2 → P5; Q3 → P6, P10; Q4 → L2; Q5 →
+  C1, G1. The status is `fail` when an answer is `yes`, `unknown` when none
   is `yes` and one is `unknown`, otherwise `pass`. A `yes` never changes a
   code criterion, and a `no` never excuses one.
 - **Threshold:** 0 questions answered `yes`.
@@ -1278,20 +2284,24 @@ through a shared definition are listed here once: `survey.drawing_units`
 `evaluator/gate.py` computes the verdict from the result records. The
 evaluator agent does not compute it by hand and does not change a status.
 
-1. A criterion is blocking when its Severity is `blocker`, or when it is
+1. A criterion is run when its Stage includes the job's stage (D0). A
+   criterion that is not run has no result record and no row in the verdict,
+   and takes no part in rules 2 to 7. A stage 1 verdict therefore holds no
+   stage 2 result, not even as `not_applicable`.
+2. A criterion is blocking when its Severity is `blocker`, or when it is
    `major` and `process.majors_block` is true.
-2. `open_blockers` lists the blocking criteria whose status is `fail` or
+3. `open_blockers` lists the blocking criteria whose status is `fail` or
    `unknown`. `unknown` lists every criterion, of any severity, whose status
    is `unknown`.
-3. `open_blockers` is empty: `PASS`.
-4. Every open blocker is `unknown` with `unknown_cause`
+4. `open_blockers` is empty: `PASS`.
+5. Every open blocker is `unknown` with `unknown_cause`
    `evaluator-environment` or `undecidable`: `ESCALATE`, whatever the round
    (REQ-068). `escalation_reason` lists the open blockers with their causes
    and says which applies: the evaluator's environment must be fixed and the
    same round evaluated again, or a person must decide.
-5. Otherwise, round ≥ `process.max_rounds`: `ESCALATE`. `escalation_reason`
+6. Otherwise, round ≥ `process.max_rounds`: `ESCALATE`. `escalation_reason`
    names the round cap and lists the open blockers.
-6. Otherwise: `REVISE`.
+7. Otherwise: `REVISE`.
 
 In every case:
 
@@ -1300,124 +2310,137 @@ In every case:
 - A failed `major` is always reported with feedback. It blocks only when
   `process.majors_block` is true; otherwise a `PASS` can carry failed majors,
   which stay in `criteria` and are listed in the evaluator's reply.
+- A `major` that is `unknown` is listed under `unknown` and in the reply.
 - Advisories never block and never change another criterion's status.
 - The evaluator does not round, excuse or reinterpret a result.
 
 Validation and delivery builds:
 
-- Validation: every criterion runs; X4 is `not_applicable`. `PASS` means
-  "make the delivery build", not "hand over".
-- Delivery: every criterion runs again on the new model. P3 is
+- Validation: every criterion of the stage runs; X4 is `not_applicable`.
+  `PASS` means "make the delivery build", not "hand over".
+- Delivery: every criterion of the stage runs again on the new model. P3 is
   `not_applicable`; X3 checks that nothing is withheld; X4 checks that the
   build repeats the validation build; P2 covers every level, including those
   withheld before. `PASS` means the model is accepted.
 - The round counter runs through both kinds, so a delivery round can be
-  above `process.max_rounds`; rule 5 then applies to it. The orchestrator
+  above `process.max_rounds`; rule 6 then applies to it. The orchestrator
   follows a delivery `REVISE` with a validation build, and does not count a
-  round that ended under rule 4.
+  round that ended under rule 5.
+
+Jobs with no validation build:
+
+- A job whose `validation.holdout_fraction` is zero is delivered without a
+  validation build. Every round is a delivery build. P3 and X4 are
+  `not_applicable`, so neither can hold the gate.
+- The P3 row of every such verdict says in `measured` and in `feedback`
+  which independent test of the terrain exists, in the words P3 gives. A
+  `PASS` on such a job is acceptance without a test at withheld levels, and
+  the evaluator's reply says so.
+- A job whose `validation.holdout_fraction` is above zero needs a validation
+  build. While `evaluator/select_holdout.py` does not exist none can be
+  made: X3 on a validation build and X4 on a delivery build are `unknown`
+  with cause `evaluator-environment`, and rule 5 escalates at once instead
+  of asking for rebuilds. The person then sets the fraction to zero or has
+  the selector written.
 
 ## Verdict format
 
-The verdict is `jobs/<job-id>/round-<n>/eval/verdict.json` and must validate
-against `contracts/schemas/verdict.schema.json`. `evaluator/gate.py` writes
-every field. The evaluator agent may rewrite `feedback` strings only;
-`evaluator/gate.py --validate` then rejects the file when it fails the schema
-or when any other field differs from the result records.
+The verdict is `<job>/round-<n>/eval/verdict.json` and must validate against
+`contracts/schemas/verdict.schema.json`. `evaluator/gate.py` writes every
+field. The evaluator agent may rewrite `feedback` strings only, except the
+sentences P3 and T7 fix; `evaluator/gate.py --validate` then rejects the file
+when it fails the schema or when any other field differs from the result
+records.
 
 Rules beyond the schema:
 
 - `spec_version` is this file's. `contract_id` is the contract's `job_id`.
-- `criteria` has one row for every criterion in this file, in this file's
-  order. `requirement_ids` is the criterion's Requirements field.
+- `criteria` has one row for every criterion that is run (rule 1), in this
+  file's order. `requirement_ids` is the criterion's Requirements field.
 - `measured` carries the numbers the Method names, with `n` beside every
   statistic. `threshold` carries each contract field read, its value, and a
   `basis` string.
 - `evidence` names the criterion's Evidence file and the command that wrote
   it.
-- `affected` lists objects as `<class>:<feature_id>` or `handle:<handle>`.
+- `affected` lists objects as D6 names them.
 - `unknown_cause` and `reason_unknown` are set on every `unknown` row.
   `indicative` is set on P3 only.
-- `per_class` has an entry per feature class in the survey or the model:
-  `expected` and `found` from C1, `features` (model features of the class),
-  and `valid_solids` from L1 for solid classes.
+- `per_class` has an entry per feature class in the survey or the scene:
+  `expected` and `found` from C1, `features` (scene features of the class),
+  and in stage 2 `valid_solids` from L1 for solid classes.
 - `assumed_dimensions` comes from T2 and is present in every verdict.
 
-Worked example, shortened to four rows; a real verdict has one row per
-criterion.
+Worked example, shortened to four rows of a stage 1 job with no validation
+build; a real verdict has one row per criterion that is run.
 
 ```json
 {
-  "spec_version": "0.2.0",
+  "spec_version": "0.5.0",
   "contract_id": "job-0042",
   "model_sha256": "3b7e1f0a9c4d2e6b8a5f7c1d0e9b3a2c4d6e8f0a1b3c5d7e9f1a2b4c6d8e0f13",
-  "build_kind": "validation",
+  "build_kind": "delivery",
   "round": 2,
   "verdict": "REVISE",
   "criteria": [
     {
       "id": "P3",
       "requirement_ids": ["REQ-023"],
-      "status": "fail",
+      "status": "not_applicable",
       "severity": "blocker",
-      "indicative": false,
-      "measured": {"n": 34, "rmse_m": 0.112, "max_abs_error_m": 0.31, "leak_count": 0, "outside_mesh": 0, "over_max": 7},
-      "threshold": {
-        "tolerances.terrain_rmse_m": 0.083,
-        "tolerances.terrain_max_error_m": 0.125,
-        "validation.min_checkpoints_for_claim": 30,
-        "basis": "one third and one half of the 0.25 m contour interval"
-      },
-      "evidence": [{"file": "evidence/terrain.json", "command": "python3 evaluator/checks/check_terrain.py jobs/job-0042 --round 2"}],
-      "affected": ["handle:2A41", "handle:2A47", "handle:2A4C", "handle:2A52", "handle:2A58", "handle:2A5D", "handle:2A63"],
-      "feedback": "7 of 34 withheld levels miss by more than 0.125 m (largest +0.31 m at E 412.60 N 233.15). All 7 lie along the bank on the north-east side, within 2 m of source layer TOP-BANK, and every error is positive (mesh too high). Likely cause: bank top and toe are not in the triangulation as breaklines."
+      "measured": {"withheld_levels": 0, "independent_accuracy_test": "contour-check"},
+      "evidence": [{"file": "evidence/terrain.json", "command": "python evaluator/checks/check_terrain.py --job D:/jobs/job-0042 --round 2 --kind delivery"}],
+      "feedback": "No level was withheld from any build of this job. The only independent test of the terrain is the comparison with the contours in P9, which supports no claim of compliance with an accuracy standard."
     },
     {
-      "id": "T4",
-      "requirement_ids": ["REQ-055"],
+      "id": "P4",
+      "requirement_ids": ["REQ-022"],
       "status": "unknown",
       "severity": "major",
-      "measured": {"model_unit": "m", "contract_unit": "m", "contract_epsg": 27700, "scene_epsg": 27700},
-      "evidence": [{"file": "evidence/structure.json", "command": "python3 evaluator/checks/check_structure.py jobs/job-0042 --round 2"}],
-      "unknown_cause": "evaluator-environment",
-      "reason_unknown": "The running SketchUp version exposes no CRS record, so the EPSG code stored in the model could not be read."
+      "measured": {"triangles": 7591, "within_level_match": 5},
+      "evidence": [{"file": "evidence/terrain.json", "command": "python evaluator/checks/check_terrain.py --job D:/jobs/job-0042 --round 2 --kind delivery"}],
+      "unknown_cause": "undecidable",
+      "reason_unknown": "The contract has no tolerances.flat_gradient, so no slope decides which triangles are flat."
+    },
+    {
+      "id": "P9",
+      "requirement_ids": ["REQ-026"],
+      "status": "fail",
+      "severity": "blocker",
+      "measured": {"contours_compared": 36, "compared_length_m": 2012.4, "compared_length_share": 0.93, "share_within": 0.874, "max_difference_m": 1.57, "max_at": [412.6, 233.15], "max_contour": "handle:1F3C", "mean_difference_m": 0.06, "contours_in_terrain": 0},
+      "threshold": {
+        "tolerances.contour_check_min_share": 0.9,
+        "survey.contour_interval_m": 0.5,
+        "basis": "share of compared contour length within half the contour interval; the share is a contract placeholder"
+      },
+      "evidence": [{"file": "evidence/terrain.json", "command": "python evaluator/checks/check_terrain.py --job D:/jobs/job-0042 --round 2 --kind delivery"}],
+      "affected": ["handle:1F3C", "handle:1F41", "handle:1F47"],
+      "feedback": "87.4% of 2,012.4 m of contour lies within 0.25 m of the terrain; the contract asks for 90%. The largest difference is 1.57 m at E 412.60 N 233.15 on the 81.5 m contour (handle 1F3C). Three contours fall below 90% on their own, all on the north-east side, and every large difference is positive (terrain too high). Four ground levels within 3 m of that place stand more than 1.2 m above their neighbours on source layer LEVELS-SPOT. Likely cause: levels that are not ground on a ground-level layer."
     },
     {
       "id": "M1",
       "requirement_ids": ["REQ-054"],
       "status": "pass",
       "severity": "major",
-      "measured": {"faces": 48210, "edges": 73544, "component_instances": 42, "materials": 9},
-      "threshold": {
-        "budgets.max_faces": 500000,
-        "budgets.max_edges": 800000,
-        "budgets.max_component_instances": 5000,
-        "budgets.max_materials": 50,
-        "basis": "contract placeholders"
-      },
-      "evidence": [{"file": "evidence/budget.json", "command": "python3 evaluator/checks/check_budget.py jobs/job-0042 --round 2"}]
-    },
-    {
-      "id": "X4",
-      "requirement_ids": ["REQ-067"],
-      "status": "not_applicable",
-      "severity": "blocker",
-      "evidence": []
+      "measured": {"faces": 20149, "faces_by_layer_class": {"terrain": 7591, "wall": 2110, "fence": 352, "hedge": 9275, "building": 821}},
+      "threshold": {"budgets.max_faces": 500000, "basis": "contract placeholder"},
+      "evidence": [{"file": "evidence/drawing.json", "command": "python evaluator/checks/check_drawing.py --job D:/jobs/job-0042 --round 2 --kind delivery"}]
     }
   ],
   "per_class": {
-    "building": {"expected": 3, "found": 3, "features": 3, "valid_solids": 3},
-    "tree": {"expected": 42, "found": 42, "features": 42}
+    "wall": {"expected": 196, "found": 196, "features": 196},
+    "draped": {"expected": 412, "found": 412, "features": 412}
   },
-  "open_blockers": ["P3"],
-  "unknown": ["T4"],
-  "assumed_dimensions": ["f-0003:height=6.0", "f-0011:thickness=0.215"]
+  "open_blockers": ["P9"],
+  "unknown": ["P4"],
+  "assumed_dimensions": ["wall-2A41:height=1.8", "wall-2A41:thickness=0.215"]
 }
 ```
 
 What makes feedback usable. The builder must be able to act on it without
 investigating. Feedback for a failing criterion:
 
-1. Names the objects: feature ID, class and name, or source handle and layer.
+1. Names the objects: feature ID and class, source handle and layer, or
+   drawing entity and layer.
 2. Gives the measured value, the threshold and the unit.
 3. Gives the place in survey coordinates.
 4. Says whether the failure is one object, one area or the whole model.
@@ -1434,112 +2457,172 @@ in "Purpose and scope".
 | Requirement | Reason | Who checks it instead |
 |---|---|---|
 | REQ-001 | A capability of the pipeline, not a property of one model | Pipeline tests, with DXF and DWG fixtures of each supported version |
-| REQ-011 | Happens before the build, between the builder and the user | Orchestrator, which owns the confirmation step |
+| REQ-030 | Retired in requirements 0.3.0; building solids are not built | Nobody; the ID is kept so that it is not reused |
 | REQ-060 | Counts user actions in a session | A person, on a first job and a repeat job |
-| REQ-062 | A property of the extension's configuration and of how the builder ran | Extension tests and the orchestrator |
-| REQ-064 | A property of the loop | Orchestrator; gate rule 5 is the evaluator's half |
+| REQ-062 | A property of how the builder ran and of the extension's configuration | Pipeline and extension tests, and the orchestrator |
+| REQ-064 | A property of the loop | Orchestrator; gate rule 6 is the evaluator's half |
 | REQ-065 | A property of the evaluator's own output | `evaluator/gate.py --validate` and the gate fixtures |
 | REQ-066 | A property of the evaluator | `evaluator/run_fixtures.py`, before any change to this file or a script is accepted |
-| REQ-068 | A property of the gate and the loop | Gate rule 4, the gate fixtures, and the orchestrator for the round count |
+| REQ-068 | A property of the gate and the loop | Gate rule 5, the gate fixtures, and the orchestrator for the round count |
+| REQ-070 | A property of what the main session reports to the user, not of a model | Orchestrator; the verdict file of the round is what it must point to |
 
 ## Calibration and regression fixtures
 
 The evaluator is software and is tested like software. No fixture exists yet;
 this section defines the set to build.
 
-Each fixture is a job directory under `evaluator/fixtures/<name>/` with the
-layout of `jobs/<job-id>/`, plus `recorded/` (the `model_audit.json` and
-`mesh/model.obj` the audit wrote for its `model.skp` on the pinned SketchUp
-version) and `expected.json` (the expected verdict and the expected status of
-every criterion). `evaluator/run_fixtures.py` has two tiers: tier 1 runs
-every Python check on `recorded/` and needs no SketchUp; tier 2 runs the
-audit on `model.skp` and compares its output with `recorded/`. Surveys are
-synthetic: terrain sampled from open elevation data, contours and spot levels
-derived from it, features added, written as DXF.
+Each fixture is a job folder under `evaluator/fixtures/<name>/` with the
+layout of a job, plus `expected.json` (the expected verdict and the expected
+status of every criterion that is run). A stage 1 fixture holds its survey,
+contract, confirmed layer map, and stored `scene.json`, `build-log.json` and
+`model.dxf`; it needs no CAD program. A stage 2 fixture also holds
+`recorded/` (the audit output for its `model.skp` on the pinned SketchUp
+version), and `evaluator/run_fixtures.py` runs it in two tiers: tier 1 on
+`recorded/` without SketchUp, tier 2 with the audit run again.
+
+Surveys are synthetic: terrain sampled from open elevation data, levels and
+contours derived from it, features added, written as DXF. A reference is
+built once by the pipeline and checked by a person. A seeded defect is made
+by `evaluator/fixtures/make_fixtures.py`, which edits the stored reference
+files. It is never rebuilt by the pipeline, so a fixture stays the same when
+the pipeline changes.
 
 A change to this file or to a script under `evaluator/` is accepted only
-when, on both tiers, every fixture gives every criterion the status in its
-`expected.json`: for the reference, `pass` or `not_applicable` throughout and
-the verdict `PASS`; for a seeded defect, the Target criterion `fail`, the
-criteria under "Also changes" as recorded, and every other criterion as in
-the reference; for the other tables, what the row says. A fixture plants one
-defect.
+when every fixture gives every criterion the status in its `expected.json`:
+for a reference, `pass` or `not_applicable` throughout and the verdict
+`PASS`; for a seeded defect, the Target criterion `fail`, the criteria under
+"Also changes" as recorded, and every other criterion as in the reference;
+for the other tables, what the row says. A fixture plants one defect. "Also
+changes" is this file's expectation; `expected.json`, confirmed by a person
+when the fixture is made, is the record. Every reference contract carries `stage`,
+`tolerances.flat_gradient` and `survey.line_level_reach_m`.
 
-### Reference
+### References
 
-| Fixture | Content | Expected |
-|---|---|---|
-| `ref-site` | Sloping site with a bank, 3 buildings (one with a curved wall), walls, a retaining wall, fence, hedge, trees, road with kerbs, paving, pond, boundary, service covers; enough spot levels that the holdout reaches `validation.min_checkpoints_for_claim`; `round-1` validation and `round-2` delivery | `PASS` in both rounds |
+| Fixture | Stage | Content | Expected |
+|---|---|---|---|
+| `ref-check` | 1 | Sloping site with a bank. Contours used as a check; `validation.holdout_fraction` zero; one delivery round. A grid of spot levels with one enclosed gap wider than `terrain.max_level_gap_m` and an open bay at the edge; a building with levels on its outline; road and paving edges with levels on them; steps; walls, one with a height note; a retaining wall; fence, hedge, kerb, pond, boundary, service covers; a draped tree layer; a wall that runs beyond the levels; one level left alone beyond the edge; one level inside the building; coping levels further than R from every wall; a line drawn twice; a plan in millimetres with levels written in metres; three levels on the ground-level layer that labels name as cable heights, left out by the review; one level with no label that stands off its neighbours, kept and raised as a question; one draped line further than `intake.max_origin_distance_m` from the site, left out and listed in scene `off_site`; `model.dae` beside the drawing | `PASS`; P3, X4 and T7 `not_applicable` |
+| `ref-build` | 1 | The same site with contours shaping the terrain and `validation.holdout_fraction` above zero, enough spot levels that the holdout reaches `validation.min_checkpoints_for_claim`; `round-1` validation and `round-2` delivery. Needs the holdout selector | `PASS` in both rounds; P9 `not_applicable` |
+| `ref-site` | 2 | The stage 2 reference of 0.2.0, with buildings as outlines | `PASS` |
 
-### Seeded defects
+### Seeded defects, stage 1
+
+Made from `ref-check` unless the defect names `ref-build`.
 
 | Fixture | Planted defect | Target | Also changes |
 |---|---|---|---|
-| `g1-no-levels` | Every contour and spot level at Z 0 with no text or attribute; model built anyway | G1 | P2, P3 unknown; P4 |
-| `g1-wrong-units` | Scene states `mm`, contract states `m` | G1 | none |
-| `g2-grid-coords` | Model left at survey coordinates beyond the origin limit, offset zero | G2 | none |
-| `g2-offset-shift` | `origin_offset` 0.5 m east of the true offset | G2 | P1, P2, P3 |
+| `g1-wrong-units` | Scene states drawing unit `mm`; contract and survey are otherwise | G1 | none |
+| `g1-stale-scene` | Scene `source.sha256` of another file | G1 | none |
+| `g2-offset-shift` | Scene `origin_offset` 0.5 m east of the true offset; drawing unchanged | G2 | L7, L8, C2, P12 |
+| `g2-far-site` | A stray entity far from the site; scene left at survey coordinates beyond the origin limit, offset zero | G2 | G6 `unknown` |
+| `g6-far-line-drawn` | The far draped line built, drawn in `model.dxf` and `model.dae`, and not listed | G6 | L9 |
+| `g6-far-line-not-listed` | The far draped line left out of the model and missing from scene `off_site` | G6 | C3 |
+| `g6-near-listed` | One fence on the site listed in scene `off_site` and not drawn | G6 | C1 |
 | `g3-degraded-flag` | DXF input, scene `source.degraded` true | G3 | none |
-| `g4-silent-outlier` | One contour keyed off the interval and used in the terrain | G4 | P3 |
-| `c1-missing-wall` | One wall absent from scene and model | C1 | C3 |
-| `c1-wrong-class` | One building built as `paving` | C1 | T1 |
-| `c2-extra-object` | One building with no source handle | C2 | none |
-| `c2-duplicate-trees` | Three trees instanced twice | C2 | none |
+| `g4-silent-outlier` | One contour off the interval, used as a check contour and not reported | G4 | none |
+| `g5-written-mm` | Levels written in metres read with the millimetre factor | G5 | P2, P5, P9, P11, P12 |
+| `g5-unit-not-set` | `survey.written_units` null on the millimetre plan, model built anyway | G5 | criteria that read written values `unknown` |
+| `c1-missing-wall` | One wall absent from scene and drawing | C1 | C3 |
+| `c1-wrong-class` | One fence line built as a wall | C1 | C2 |
+| `c2-extra-entity` | One polyline on `3D-BOUNDARY` with no scene feature and no source | C2 | L7 |
+| `c2-duplicate-entity` | One wall's faces written twice | C2 | none |
 | `c3-dropped-entity` | One entity on an unmapped layer missing from scene `unclassified` | C3 | none |
-| `p1-shifted-building` | One building moved 0.05 m in plan on a level pad | P1 | P5 |
+| `c3-draped-counted` | Draped entities listed under scene `unclassified` | C3 | none |
+| `p1-shifted-fence` | One fence moved 0.05 m in plan, in scene and drawing, on level ground | P1 | none |
 | `p1-dropped-vertex` | One vertex removed from a boundary polyline | P1 | none |
-| `p1-coarse-arc` | Curved wall built from the arc's two end points only | P1 | none |
-| `p2-terrain-raised` | Whole terrain raised 0.05 m | P2 | P3, P5 |
+| `p1-coarse-arc` | Curved wall built from the arc's two end points only | P1 | P5 |
+| `p2-terrain-raised` | Whole terrain raised 0.05 m, in scene and drawing | P2 | G2, P5, P11, P12 |
 | `p2-level-ignored` | One spot level left out of the mesh and listed as an outlier, 0.2 m off | P2 | none |
-| `p3-smoothed-bank` | Bank breaklines omitted; used levels fit, withheld levels on the bank miss | P3 | none |
-| `p3-leak` | Validation build that used the withheld levels | P3 | none |
-| `p5-floating-building` | One building moved up 0.2 m, its height unchanged | P5 | none |
-| `p5-sunk-tree` | One tree 0.05 m below the terrain | P5 | none |
-| `p5-unstitched-road` | Road surface draped without shared terrain edges | P5 | none |
-| `p6-folded` | Terrain with an overhang | P6 | P2, P3, P4, P5, P7 unknown |
-| `p6-faces-down` | Terrain faces reversed | P6 | P2, P3, P4, P5, P7 unknown |
-| `p6-two-terrains` | Terrain split into two tagged groups | P6 | P2, P3, P4, P5, P7 unknown |
-| `l1-open-solid` | One building without its base face | L1 | L2, L4 unknown |
-| `l1-route-disagreement` | Recorded audit says solid, mesh has an open edge | L1 | L2, L4 unknown |
-| `l2-inside-out` | One building with every face reversed | L2 | none |
-| `l2-one-face` | One wall with one face reversed | L2 | none |
-| `l3-non-planar` | One roof face with a vertex 0.05 m out of plane (tier 1 only if SketchUp cannot store it) | L3 | none |
-| `l4-wall-through-building` | One wall passing through a building | L4 | none |
-| `l4-duplicate-solid` | One building solid duplicated in place with the same handles | L4 | C2 |
-| `x1-contract-changed` | Round 2 contract with a different tolerance | X1 | none |
+| `p3-smoothed-bank` | `ref-build`: bank lines omitted; used levels fit, withheld levels on the bank miss | P3 | P11 |
+| `p3-leak` | `ref-build`: validation build that used the withheld levels | P3 | X3 |
+| `p5-floating-fence` | One fence moved up 0.2 m | P5 | none |
+| `p5-sunk-marker` | One service cover 0.05 m below the terrain | P5 | none |
+| `p5-straight-base` | One wall base joined straight between its end points across uneven ground | P5 | none |
+| `p6-folded` | Two terrain triangles overlapping in plan | P6 | criteria that depend on P6 `unknown` |
+| `p6-faces-down` | Terrain faces written clockwise | P6 | criteria that depend on P6 `unknown` |
+| `p6-hanging-vertex` | One terrain edge split on one side only | P6 | criteria that depend on P6 `unknown` |
+| `p9-high-levels` | Six ground levels 2 m too high on the ground-level layer, in survey and build, so the terrain fits them and leaves the contours | P9 | none |
+| `p9-contours-in-terrain` | Contour vertices built into the terrain while the contract says `check` | P9 | P13 |
+| `p10-open-bay` | The long triangles across the open bay left in the terrain | P10 | L8 |
+| `p10-hole` | The enclosed gap left as a hole | P10 | none |
+| `l7-other-scene` | Drawing written from a scene with one wall and one terrain triangle more | L7 | C2 |
+| `l7-unit-header` | Drawing `$INSUNITS` set to metres on the millimetre plan | L7 | none |
+| `l8-unmarked` | Interpolated triangles written to `3D-TERRAIN` | L8 | none |
+| `l8-log-count` | Build log `interpolated_triangles` one too few | L8 | none |
+| `l9-dae-missing-wall` | `model.dae` without the faces of one wall | L9 | none |
+| `l9-dae-shifted` | Every position of `model.dae` moved 0.5 m east | L9 | none |
+| `l9-dae-one-material` | Every terrain triangle of `model.dae` under the material `3D-TERRAIN` | L9 | none |
+| `l9-dae-absent` | No `model.dae` in the round | L9 | none |
+| `t8-left-out-unnamed` | The unlabelled level that stands off its neighbours left out of the terrain and listed under `survey_review.decided` | T8 | P2 |
+| `t8-left-out-in-terrain` | One named level listed as left out and still a terrain vertex | T8 | P13 |
+| `t8-question-no-default` | The question with an empty `default` | T8 | none |
+| `t5-coping-in-terrain` | Coping levels built into the terrain as ground | T5 | P9, P13 |
+| `t5-not-confirmed` | Layer map with `confirmed` false | T5 | none |
+| `x1-tolerance-changed` | Round 2 contract with a different tolerance | X1 | none |
 | `x1-contract-invalid` | Contract with an unknown key | X1 | none |
-| `x2-copy-differs` | `eval/model.skp` differs from `build/model.skp` | X2 | none |
-| `x2-rules-changed` | A check script differs from round 1 | X2 | none |
-| `x3-own-holdout` | Scene withholds levels other than those in `holdout.json` | X3 | P3 unknown |
-| `x3-holdout-edited` | `holdout.json` differs from the selector's output | X3 | P3 unknown |
-| `x4-delivery-changed` | Delivery scene with one building height changed | X4 | T2 |
-| `x4-parameters-changed` | Delivery scene with another `pipeline_parameters_sha256` | X4 | none |
-| `p4-terraces` | Terrain from contours only, flat triangles left in | P4 | none |
+| `x2-copy-differs` | The copy in `eval/` differs from the model in `build/` | X2 | none |
+| `x2-rules-changed` | A check script differs from the baseline round | X2 | none |
+| `x3-withheld-on-delivery` | Delivery scene that lists withheld levels and leaves them out | X3 | P2 |
+| `x3-own-holdout` | `ref-build`: scene withholds levels other than those in `holdout.json` | X3 | P3 `unknown` |
+| `x3-holdout-edited` | `ref-build`: `holdout.json` differs from the selector's output | X3 | P3 `unknown` |
+| `x4-delivery-changed` | `ref-build`: delivery scene with one wall height changed | X4 | T2 |
+| `x4-parameters-changed` | `ref-build`: delivery scene with another `pipeline_parameters_sha256` | X4 | none |
+| `x4-no-validation` | `ref-build`: a delivery round with no validation round before it | X4 | none |
+| `p4-terraces` | `ref-build`: terrain from contours only, flat triangles left in | P4 | P13 |
 | `p7-single-breakline` | Retaining wall with one breakline | P7 | none |
-| `p8-draped-water` | Pond surface draped on the terrain | P8 | none |
+| `p8-draped-water` | Pond outline draped on the terrain | P8 | none |
+| `p11-road-not-fixed` | A road edge between two marked levels laid on the terrain, not an edge of it | P11 | none |
+| `p12-terrain-not-cut` | Terrain triangles left inside the building outline | P12 | none |
+| `p12-highest-level` | Ground inside the building at the highest level on the outline | P12 | none |
+| `p13-wall-faces` | Both faces of every wall put into the terrain | P13 | M1 unchanged |
+| `t2-default-as-measured` | Default wall height marked `measured` | T2 | none |
+| `t2-log-omits-assumed` | One assumed height missing from the build log | T2 | none |
+| `t2-assumed-layer` | A wall of assumed height written to `3D-WALL` | T2 | none |
+| `t6-shared-layer` | Fences written to the wall layer | T6 | none |
+| `t6-extruded-kerb` | A kerb drawn as upright faces | T6 | L7 |
+| `t7-level-top` | Coping levels on a wall line; the wall at one height above the ground | T7 | none |
+| `m1-over-budget` | Contract face budget below the drawing's face count | M1 | none |
+
+### Seeded defects, stage 2
+
+Made from `ref-site`. They cannot be built before T-202.
+
+| Fixture | Planted defect | Target | Also changes |
+|---|---|---|---|
+| `l1-open-solid` | One wall without its base face | L1 | L2, L4 unknown |
+| `l1-route-disagreement` | Recorded audit says solid, mesh has an open edge | L1 | L2, L4 unknown |
+| `l2-inside-out` | One wall with every face reversed | L2 | none |
+| `l2-one-face` | One wall with one face reversed | L2 | none |
+| `l3-non-planar` | One face with a vertex 0.05 m out of plane (tier 1 only if SketchUp cannot store it) | L3 | none |
+| `l4-crossing-walls` | One wall passing through another | L4 | none |
+| `l4-duplicate-solid` | One wall solid duplicated in place with the same handles | L4 | C2 |
 | `l5-loose-geometry` | Edges and faces at the model root | L5 | C2 |
 | `l6-unique-trees` | Each tree a separate group | L6 | none |
 | `t1-wrong-tag` | Fences tagged `Walls`; one unused tag and material | T1 | none |
-| `t2-default-as-measured` | Default building height marked `measured` | T2 | none |
-| `t2-log-omits-assumed` | One assumed height missing from the build log | T2 | none |
-| `t3-no-attributes` | One feature without `survey_source` | T3 | C1, C2, C3, L5 |
+| `t3-no-attributes` | One feature without `survey_source` | T3 | C1, C2, L5 |
 | `t4-inches` | Model length unit set to inches | T4 | none |
-| `m1-over-budget` | Contract face budget below the model's count | M1 | none |
 
 ### Negative fixtures
 
-These must not trigger. They guard against failing a correct model.
+These must not trigger. They guard against failing a correct model. The
+first seven are already part of `ref-check` and are named so that each has a
+test of its own.
 
 | Fixture | Content | Expected |
 |---|---|---|
-| `neg-touching-solids` | Wall ending on a building face, sharing it | L4 `pass` |
-| `neg-level-terrace` | Flat triangles inside a level area the survey levels support | P4 `pass` |
-| `neg-context-object` | One object with no source, named in `context_entities` | C2 `pass` |
-| `neg-holdout-at-corner` | A withheld spot level at a building corner, so a terrain vertex lies on it | P3 `pass`, leak count 0 |
-| `neg-decimated` | Decimated terrain within `tolerances.terrain_decimation_m`, declared in the scene | P2 `pass` |
-| `neg-confirmed-outlier` | One off-interval contour excluded and listed in `excluded_outliers` | G4 and P2 `pass` |
-| `neg-small-survey` | Fewer checkpoints than `validation.min_checkpoints_for_claim`, all within tolerance | P3 `pass` with `indicative` true; verdict `PASS` |
-| `neg-no-solids` | Terrain and trees only | L1, L2, L4, P7, P8 `not_applicable`; verdict `PASS` |
+| `neg-beyond-terrain` | A wall that runs beyond the levels | P5 `pass`, with `off_terrain` above zero |
+| `neg-edge-level` | A level with no two others within the gap of it, left out of the terrain | P2 `pass`, `beyond_terrain` 1 |
+| `neg-level-in-building` | A level inside a building outline | P2 and P12 `pass` |
+| `neg-line-drawn-twice` | One source line drawn twice, built twice | C2 and L7 `pass` |
+| `neg-off-site` | The far draped line, left out and listed | G6, C1, C3 and L9 `pass` |
+| `neg-named-levels` | The three named levels, left out of the terrain | T8 and P2 `pass`; `confirmed_not_ground` holds 3 |
+| `neg-delivery-only` | `validation.holdout_fraction` zero, one delivery round | P3 and X4 `not_applicable`, P3 `feedback` as fixed; verdict `PASS` |
+| `neg-level-terrace` | Flat triangles with a spot level at a corner | P4 `pass` |
+| `neg-no-contours` | Contract says `check`, survey has no contour | P9 `not_applicable`; P3 states `none` |
+| `neg-context-layer` | Entities on a layer named in `context_entities` | C2 and T6 `pass` |
+| `neg-confirmed-outlier` | One off-interval contour excluded and listed in `excluded_outliers` | G4, P2 and P9 `pass` |
+| `neg-small-survey` | `ref-build` with fewer checkpoints than `validation.min_checkpoints_for_claim`, all within tolerance | P3 `pass` with `indicative` true; verdict `PASS` |
+| `neg-touching-solids` | Stage 2: two walls sharing an end face | L4 `pass` |
 
 ### Gate fixtures
 
@@ -1547,12 +2630,15 @@ These test "Gate logic" through `evaluator/gate.py` on stored result records.
 
 | Fixture | Result records | Expected verdict |
 |---|---|---|
-| `gate-environment` | Round 1; no model audit, so every model criterion is `unknown` with cause `evaluator-environment` | `ESCALATE` |
+| `gate-stage` | Stage 1 job; records for the stage 1 criteria only, all passing | `PASS`, with no row for a criterion that runs on stage 2 alone |
+| `gate-environment` | Round 1; no model reading, so every model criterion is `unknown` with cause `evaluator-environment` | `ESCALATE` |
 | `gate-undecidable` | Round 1; drawing unit undetermined, so every survey comparison is `unknown` with cause `undecidable` | `ESCALATE` |
+| `gate-selector-missing` | Delivery round, `validation.holdout_fraction` above zero, no selector; X4 `unknown` with cause `evaluator-environment`, nothing else open | `ESCALATE` |
 | `gate-mixed` | Round 1; one blocker fails, another is `unknown` with cause `evaluator-environment` | `REVISE` |
 | `gate-builder-unknown` | Round 1; one blocker `unknown` with cause `builder-input`, none failing | `REVISE` |
 | `gate-cap` | Round equal to `process.max_rounds`; one blocker fails | `ESCALATE` |
 | `gate-majors` | One major fails; run with `process.majors_block` false and true | `PASS`, then `REVISE` |
+| `gate-major-unknown` | P4 `unknown` with cause `undecidable`, nothing else open; run with `process.majors_block` false and true | `PASS`, then `ESCALATE` |
 
 After each real job, compare the verdict file with the output of
 `evaluator/gate.py`. Any difference other than `feedback` text is a
@@ -1562,120 +2648,262 @@ calibration failure and becomes a new fixture.
 
 Each item needs a person to decide. Until then the spec behaves as stated.
 
-Marked `[NEEDS CLARIFICATION]` in `specs/requirements.md`:
+For the owner, most important first:
 
-1. SketchUp version to pin. L1 route A needs the solid test added in 2026.2;
-   T4 needs the CRS record added in 2027.0. On an older version L1 is
-   `unknown` and every job with a solid escalates.
-2. Triangulation engine. P7 and the fixtures `p3-smoothed-bank` and
-   `p7-single-breakline` are where the choice will show.
-3. Polygon budgets (M1, L6) and default dimensions (T2) are placeholders.
-4. Whether the native OBJ or DAE export keeps group names. This spec writes
-   the mesh from the audit instead. Decide whether a native export is wanted
-   as a further route.
-5. Missing schemas. D4 proposes key names for `survey_source` and for the two
-   build-log facts the evaluator reads; D2 assumes the layer map has the
-   structure of `profiles/layer-map.default.yaml`; X3 assumes `holdout.json`
-   is a list of handles.
-6. Where the user's answer is recorded when the unclassified ceiling is
-   exceeded. Until it is, C3 fails a share above the ceiling.
-7. DWG conversion route. Without a converter on the evaluator's side every
-   survey comparison is `unknown` for a DWG input.
+1. Delivery without a validation build (REQ-067, T-150, Q-06). This file
+   allows it when `validation.holdout_fraction` is zero: P3 and X4 are
+   `not_applicable`, the P3 row says that no independent accuracy test
+   exists, and a `PASS` is possible. Decide whether that is allowed, and
+   whether such a verdict needs a mark stronger than one row's text. The
+   verdict schema has no top-level field for it.
+2. `stage`, `tolerances.flat_gradient` and `survey.line_level_reach_m` are
+   optional in the contract, and the last two hold placeholder values. A
+   job whose contract was written before they existed is graded by the
+   fallbacks: the stage is read from which model file the builder wrote, so
+   the builder chooses its own grading; P4 is `unknown`, and a job with
+   `process.majors_block` true escalates on it at once; only a level lying
+   on a line marks it, so P11 and P12 see few marks and T7 almost none.
+   Decide whether such contracts are amended, which X1 reports as a changed
+   section.
+3. `tolerances.contour_check_min_share` and `terrain.max_level_gap_m` are
+   placeholders (Q-06). P9, P10 and L8 are blockers that rest on them.
+4. REQ-027 against REQ-021 and REQ-040. A terrain that stops at the surveyed
+   ground leaves features, and some levels, outside it. This file does not
+   measure the grounding of a point beyond the terrain (P5) and excuses a
+   level that no triangle within the gap could reach (P2). The requirements
+   should say so.
+5. REQ-056 fixes the `3D-` prefix and nothing else. This file fixes the
+   names `3D-TERRAIN`, `3D-TERRAIN-INTERPOLATED`, `3D-TOP-LEVELS` and
+   `3D-<CLASS>`, reads `ASSUMED` in a name as REQ-038's "says so", and fails
+   a layer that holds two classes (T6). Confirm, or put the names in the
+   contract.
+6. REQ-029, "the lowest level on the outline". P12 accepts the lowest
+   surveyed level that marks the outline, or the lowest vertex of the
+   outline as drawn. They differ when the outline dips below its marks.
+7. REQ-028 sets no largest distance between two marked levels and does not
+   say what one mark alone does. P11 measures every line with two marks or
+   more, whatever their spacing.
+8. REQ-026, "comparison points". P9 takes the share by contour length, so
+   it will not equal the share in the build log, which samples at a step.
+   The build log gives no position for the largest difference.
+9. REQ-022 does not say how a survey declares an area level. P4 reads it as
+   a flat triangle with a surveyed spot or breakline level at a corner, and
+   no longer accepts the scene's `level_areas`.
+10. REQ-061 names the tolerances. X1 fails only when they change; a change
+    to budgets, defaults, `terrain` or `validation` between rounds is
+    reported. A contract amended on purpose has no sanctioned route, and a
+    change to the evaluator's scripts during a job fails X2 until the
+    baseline round is evaluated again.
+11. REQ-039 is graded only where the layer map gives a layer the class
+    `top_level` and its levels mark a wall. Heights written as labels are
+    not read (T-135); what the top does beyond the first and last height is
+    open (Q-03).
+12. REQ-033 in stage 1: a layer given the class `tree` fails P1 unless the
+    canopy outlines are drawn. The designed route is the class `draped`.
+13. Stage 1 has no visual screen. Decide whether a rendered view of the
+    drawing is wanted as an advisory check.
+14. Stage 2 hand-off and SketchUp version (Q-10, T-201). The criteria that
+    run on stage 2 are carried from 0.2.0 and are revised only where
+    requirements 0.3.0 force it. L1 needs the solid test added in 2026.2; T4
+    needs the CRS record added in 2027.0. Until then the file for SketchUp
+    is `model.dae` (D-28), which L9 grades by reading it.
+
+Marked `[NEEDS CLARIFICATION]` in `specs/requirements.md` and not above:
+
+15. Polygon budgets (M1, L6) and default dimensions (T2) are placeholders.
+16. Missing schemas: the confirmed layer map (T5 reads its `confirmed` key),
+    `build-log.json` (D4 lists the keys read), `holdout.json` (X3 assumes a
+    list of handles) and `survey_source`.
+17. Where the user's answer is recorded when the unclassified ceiling is
+    exceeded. Until it is, C3 fails a share above the ceiling.
+18. DWG conversion route. Without a converter on the evaluator's side every
+    survey comparison is `unknown` for a DWG input.
+19. Levels on a ground-level layer that are not ground (Q-13). They are
+    ground levels to P2; P9 is where they show.
 
 Thresholds without a published anchor:
 
-8. `tolerances.terrain_max_error_m` is a hard maximum; the research report
-   proposed "90% within half the interval".
-9. `tolerances.grounding_placed_m`, `tolerances.level_match_m`,
-   `tolerances.dimension_m`, `tolerances.solid_overlap_m`,
-   `tolerances.curve_chord_m`, `intake.max_origin_distance_m`,
-   `classification.max_unclassified_share` and every budget are design
-   values.
+20. `tolerances.terrain_max_error_m` is a hard maximum; the research report
+    proposed "90% within half the interval".
+21. `tolerances.grounding_placed_m`, `tolerances.level_match_m`,
+    `tolerances.dimension_m`, `tolerances.solid_overlap_m`,
+    `tolerances.curve_chord_m`, `intake.max_origin_distance_m`,
+    `classification.max_unclassified_share` and every budget are design
+    values.
 
 Rules this spec chose because no upstream file fixes them:
 
-10. `boundary` is graded with the placed tolerance in P5. REQ-040 names the
-    placed classes and leaves it out; REQ-036 says "on the terrain" with no
-    tolerance.
-11. A retaining wall is grounded when the terrain meets it between its base
-    and its top (P5). REQ-040 lists it as stitched, but one face is buried
-    by design.
-12. `validation.holdout_fraction` of zero makes P3 `not_applicable`, which
-    removes the only independent accuracy test from the job.
-13. P2 honours an excluded outlier only when the interval test confirms it
-    (G4). A spot level the builder excludes stays in the deciding set, and
-    there is no contract field through which a person can accept the
+22. C1 expects only the entity types D2 lists for a class. A line on a
+    service layer or a text on a wall layer is not expected and must be
+    listed as unclassified.
+23. `boundary` is graded with the placed tolerance in P5. A retaining wall
+    is grounded when the terrain meets it between its base and its top.
+24. `3D-TOP-LEVELS` points are allowed in the drawing although they are not
+    features (L7, C2).
+25. P2 honours an excluded contour only when G4 confirms it. A spot level
+    the builder excludes stays in the deciding set unless T8 confirms that a
+    label names it, and no contract field lets a person accept another
     exclusion.
-14. G4 fails a supplementary contour (for example at half the interval) that
-    is used in the terrain.
-15. Building height is the lowest base vertex to the highest vertex (T2).
-16. A level area is accepted only when survey levels inside it agree (P4).
-    The requirements do not say how a survey "declares" an area level.
-17. C1 counts geometry-bearing entities. Unclaimed text on a feature layer is
-    reported, not failed, although REQ-037 says "every classified source
-    entity".
-18. `context_entities` entries are matched against object names, and the
-    unclassified share (C3) divides by all model-space entities.
-19. A scene file that declares `terrain.decimated` true moves P2 to the
+26. G4 fails a supplementary contour (for example at half the interval) that
+    is used.
+27. `context_entities` entries are matched against layer names in stage 1
+    and object names in stage 2. The unclassified share (C3) divides by all
+    model-space entities.
+28. A scene file that declares `terrain.decimated` true moves P2 to the
     decimation tolerance. The evaluator cannot check decimation was needed.
-20. T4 reads the base point and EPSG code from `Model#crs_location`. REQ-055
-    does not say where the model records them.
-21. Not tested, because no requirement covers them: pits (reported in P4),
-    `defaults.tree_representation`, the orientation of surfaces that are not
-    solids, coincident road and terrain faces, and how closely ellipses and
-    splines are segmented.
-22. Road, kerb and paving outlines are often closed by points with no source.
-    P1 reports them and does not fail them.
-23. Nothing measures interpolation error on a delivery build. The P3 result
-    is carried over on the strength of X4, which does not compare the
-    terrain mesh.
-24. Entities that only a geometric heuristic can classify are outside C1. A
-    building dropped from such a layer shows only in C3, a major.
-25. The contract and the scene file carry one drawing unit. A drawing in
-    millimetres with levels in metres cannot be described.
+29. A level of exactly zero is not a level, so a site that crosses a zero
+    datum loses its zero contour.
+30. Not tested, because no requirement covers them: pits (reported in P4),
+    `defaults.tree_representation`, and how far a feature may run beyond the
+    terrain.
 
 Checks that rest on an untested assumption:
 
-26. Level extraction (D2). The attribute rule and the mutual-nearest text
-    rule have not been run on real drawings. Where the builder's extraction
-    differs, P2 fails without the model being wrong. Floor levels drawn
-    inside a building on a spot-level layer are treated as terrain levels.
-27. The audit's geometry dump is assumed exact to well below
-    `tolerances.horizontal_m` after conversion from inches.
-28. L4 depends on a boolean engine that has not been chosen or tested on
-    touching solids.
-29. `l3-non-planar` may not be storable in a `.skp` file; L3 may then be
-    testable on tier 1 only.
-30. Whether desktop SketchUp runs the audit unattended on the target machine.
+31. Level extraction (D2). The attribute rule, the nearest-pair rule for
+    level texts and the nearest-contour rule for labels have not been run on
+    real drawings, and the pipeline pairs texts by another rule. Where the
+    two differ, P2 or P13 fails without the model being wrong; P2's feedback
+    names the text that would fit.
+32. The rule for an open long triangle (D5) has not been run against a
+    built terrain. The survey's own gap model (D5) can differ from the
+    build's at the edge
+    of a gap, so its figures in P10 and L8 are reported and do not decide.
+    Small interpolated triangles that are not marked are therefore caught
+    only by a person reading those figures.
+33. An entity that lies on two features belongs to both (D3). A defect in
+    one of two features drawn on the same line can go unseen.
+34. The reading of `model.dxf` assumes the three entity types the pipeline
+    writes today. Any other type fails T6 and L7.
+35. Stage 2: the audit's geometry dump is assumed exact to well below
+    `tolerances.horizontal_m`; L4 depends on a boolean engine that has not
+    been chosen; `l3-non-planar` may not be storable in a `.skp` file;
+    whether desktop SketchUp runs the audit unattended is not known.
+
+Added in 0.4.0, for the owner:
+
+36. `survey.level_label_reach_m`, the largest distance between a level and
+    the label that names it, and `survey.level_label_match_m`, the largest
+    difference between them, are design values with no published anchor.
+37. REQ-015, "stands off the ground around it", has no distance in the
+    contract. T8 confirms a level left out by its label alone and reports
+    how far it stands from the terrain. A label that names the ground itself
+    (for example `Ground=82.30m`) confirms a level like any other name.
+38. REQ-016. The evaluator does not look for levels that should have been
+    raised as questions, because the contract carries no rule for them, and
+    the user's answer to a question has no place in the job yet (T-116).
+39. L9 reads `model.dae`; nobody has opened one in SketchUp (T-145). How
+    SketchUp shows the lines, the point crosses and the group names is
+    unconfirmed, and L9 fails a file that uses any COLLADA element other
+    than those the pipeline writes today.
+40. Where the contract lacks `survey.level_label_match_m`, a label written
+    to two decimal places names a level within one unit of its last place
+    (D8). A level further from its label than that is not confirmed, and T8
+    fails where the builder left it out.
+
+Added in 0.5.0, for the owner:
+
+41. REQ-007 does not say whether the distance is in plan or in space. D9
+    measures it in plan, as G2 and L9 do.
+42. REQ-007 says "whatever its layer", so G6 fails a far entity on an
+    ignored layer that scene `off_site` does not list.
+43. An entity with no point in the survey index can be listed off site
+    without the evaluator being able to confirm it; G6 reports these and
+    C3 leaves them out of the unclassified share.
 
 ## Changelog
 
+- **0.5.0** (2026-12-28): Revised for requirements 0.5.0 (REQ-007 new,
+  REQ-015 revised). 45 criteria: 27 blocker, 17 major, 1 advisory. 35 run on
+  a stage 1 job (23 blocker, 12 major); the 32 of a stage 2 job are
+  unchanged. Nothing was renamed or removed.
+  - New: G6 (REQ-007, blocker, stage 1), decided by `check_intake.py` in
+    `evidence/intake.json`. D9 defines an off-site entity and is shared
+    code.
+  - C1 (`check_completeness.py`): off-site entities are not expected; new
+    reported field `off_site`.
+  - C3 (`check_completeness.py`): handles in scene `off_site` are accounted
+    for, its entries are tested by `miscounted`, and off-site entities
+    count in neither U nor N; new reported field `off_site_entities`. The
+    script now reads `intake.json` for the status of G2.
+  - P2 (`check_terrain.py`): off-site levels leave the deciding set; new
+    reported field `off_site`.
+  - L9 also cites REQ-007; its measurement is unchanged.
+  - D8 and T8 (`check_review.py`): the allowance of a naming label is
+    `survey.level_label_match_m`; the derived allowance is the fallback for
+    a contract that lacks the field.
+- **0.4.1** (2026-12-19): The contract now has
+  `survey.level_label_reach_m`, so T8 cites it as an ordinary contract
+  field. The fallback for a contract that lacks it stays in D8. Open
+  question 36 reworded. Nothing was renamed.
+- **0.4.0** (2026-12-19): Revised for requirements 0.4.0 (REQ-015, REQ-016,
+  REQ-058; decisions D-26 to D-28). 44 criteria: 26 blocker, 17 major,
+  1 advisory. 34 run on a stage 1 job (22 blocker, 12 major); the 32 of a
+  stage 2 job are unchanged.
+  - New: T8 (REQ-015, REQ-016), decided by `check_review.py` in
+    `evidence/review.json`; L9 (REQ-058), decided by `check_dae.py` in
+    `evidence/dae.json`. Both are blockers and run on stage 1 only. D8
+    defines the levels a label names.
+  - `model.dae` is an input and is graded by reading it. The evaluator does
+    not start SketchUp.
+  - P2: the deciding set leaves out the levels T8 confirms as named, so
+    `check_terrain.py` now also reads `evidence/review.json` and
+    `check_review.py` runs before it. No existing criterion ID, script,
+    evidence file or evidence field was renamed or removed.
+  - Proposed contract field: `survey.level_label_reach_m`.
+- **0.3.1** (2026-12-19): Contract template 0.5.0 has `stage`,
+  `tolerances.flat_gradient` and `survey.line_level_reach_m`, so P4, P11,
+  P12, T7 and X2 cite them as ordinary contract fields. The fallback for a
+  contract that lacks one is unchanged and stated once each: D0 (stage), P4
+  "Unknown when" (slope), D7 (reach). Open questions 2 and 5 reworded: the
+  pipeline now writes retaining walls to a layer of their own, which T6
+  already expects. No criterion, script, evidence file or evidence field was
+  renamed.
+- **0.3.0** (2026-12-19): Revised for requirements 0.3.0, contract template
+  0.4.0 and the two-stage delivery. No ID was renumbered or retired.
+  42 criteria: 24 blocker, 17 major, 1 advisory. 32 run on a stage 1 job
+  (20 blocker, 12 major) and 32 on a stage 2 job (17 blocker, 14 major,
+  1 advisory).
+  - Every criterion has a `Stage` field. A criterion of the other stage is
+    not run and has no row in the verdict (gate rule 1). The job's stage is
+    the proposed contract field `stage`, read from the model file until it
+    exists.
+  - Stage 1 is measured on `model.dxf`, read by `read_model.py`. Drawing
+    entities are joined to scene features by geometry (D3), since a drawing
+    entity carries no attribute. The job folder is a path and may lie
+    outside the repository.
+  - Scripts regrouped: `check_features.py` replaces `check_positions.py`,
+    `check_grounding.py` and `check_dimensions.py`; `check_drawing.py`
+    replaces `check_budget.py` in stage 1.
+  - New criteria: G5 (REQ-006), P9 (REQ-026), P10 (REQ-027), P11 (REQ-028),
+    P12 (REQ-029), P13 (REQ-057), L7 (REQ-056), L8 (REQ-042), T5 (REQ-013),
+    T6 (REQ-056, REQ-014), T7 (REQ-039).
+  - P4 tests slope, as REQ-022 now says, against the proposed field
+    `tolerances.flat_gradient`, and no longer accepts a level area on the
+    scene file's word.
+  - P5: class lists follow REQ-040; a point beyond the terrain is counted,
+    not failed. The test that a line is a terrain edge moved from P5
+    (blocker) to P11 (major), because REQ-028 asks for it only between
+    marked levels.
+  - P2: a level inside a building outline, or one no triangle within the
+    gap could reach, is left out of the deciding set by rule.
+  - P3 and X4 are `not_applicable` when `validation.holdout_fraction` is
+    zero; the P3 row then states which independent test exists. X3 and X4
+    are `unknown` for the evaluator's environment while the holdout selector
+    does not exist.
+  - X1 fails on a change of tolerances only, as REQ-061 says; X1 and X2
+    compare with the first round evaluated instead of round 1.
+  - REQ-030 is retired: removed from C1, P1, P5, L1 and T2, and buildings
+    are no longer a solid class. REQ-070 is listed as not evaluated.
+    `model.dae` (D-28) is not graded.
+  - G1 adds the written unit; G2 is measured on the scene frame; G4 and C3
+    read the scene's new lists; C1 expects only usable entity types.
 - **0.2.0** (2026-12-19): Revised for requirements 0.2.0, contract 0.2.0 and
-  the new scene and verdict schemas. No ID was renumbered or retired.
-  31 criteria: 18 blocker, 12 major, 1 advisory.
-  - Every criterion has "Not applicable when"; unknowns carry
-    `unknown_cause`; common unknowns are defined once in D6.
-  - Gate: unknowns that no rebuild can clear give `ESCALATE` at once
-    (REQ-068); the orchestrator now gives the build kind.
-  - P3: below the minimum checkpoint count the comparison decides and the
-    row is `indicative`, where 0.1.0 reported `unknown`.
-  - G4: raised from advisory to major and now fails an off-interval contour
-    used in the terrain; P2 honours only the exclusions G4 confirms.
-  - C3: accounts for every source entity through the handle lists the scene
-    file now carries.
-  - New conditions: G1 (drawing unit from the contract, vertical datum,
-    REQ-069), G3 and T2 (build log), P1 (curve sag), T4 (base point), X3
-    (withheld handles absent from the terrain inputs), X4 (parameter digest,
-    passed validation round).
-  - Dedicated contract fields replace the stand-ins of 0.1.0:
-    `tolerances.level_match_m` (G4, P4, P7, P8), `tolerances.dimension_m`
-    (T2), `tolerances.solid_overlap_m` (L4), `class_tags` (T1, P6; the
-    class-to-tag table is removed), and defaults for fence thickness, hedge
-    width and kerb width (T2, P1).
-  - P5: `retaining_wall` is stitched and `boundary` placed, after REQ-040.
-  - X4 compares with the evaluator's own snapshot of the earlier scene file
-    instead of reading the earlier `build/` folder.
-  - Worked example cut to four rows; open questions cut from 39 to 30.
+  the new scene and verdict schemas. 31 criteria: 18 blocker, 12 major,
+  1 advisory. Every criterion gained "Not applicable when" and
+  `unknown_cause`; unknowns that no rebuild can clear give `ESCALATE` at
+  once (REQ-068); P3 decides below the minimum checkpoint count and marks
+  the row `indicative`; G4 raised from advisory to major; dedicated contract
+  fields replaced the stand-ins of 0.1.0.
 - **0.1.0** (2026-12-19): First version, derived from requirements 0.1.0.
   31 criteria: 18 blocker, 11 major, 2 advisory. IDs G1, C1 to C3, P1 to P5,
   L1, T1, T2, M1 and V1 keep the meaning they have in the research report's

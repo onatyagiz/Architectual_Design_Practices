@@ -5,6 +5,14 @@
 These rules are for the main Claude Code session. The builder, evaluator and
 spec-writer agents do not push, merge or delete branches.
 
+- Start every session by bringing local `main` up to date with GitHub
+  (`git fetch origin`, then fast-forward `main`), before reading or changing
+  anything else. Start new work on a branch made from that `main`.
+- If the session opens on another branch, or with uncommitted changes, still
+  fetch and say how that work stands against `origin/main`. Do not discard,
+  stash or overwrite it to get to `main`.
+- If `main` cannot be fast-forwarded, or GitHub cannot be reached, stop and
+  say so. Do not reset `main` or force anything.
 - Work on a branch, never directly on `main`.
 - When a branch is pushed to GitHub, open a pull request into `main` and merge
   it straight away, without asking first.

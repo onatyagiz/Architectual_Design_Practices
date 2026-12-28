@@ -342,6 +342,38 @@
           }
         }
       }
+    },
+    "off_site": {
+      "description": "Entities left out of the model because they lie further than the contract's origin distance from the local origin (REQ-007).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "layer",
+          "count",
+          "handles",
+          "reason"
+        ],
+        "properties": {
+          "layer": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "handles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
     }
   },
   "$defs": {

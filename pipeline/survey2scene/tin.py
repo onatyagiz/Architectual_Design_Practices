@@ -17,6 +17,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+import math
+
 import numpy as np
 import shapely
 from scipy.spatial import Delaunay, cKDTree
@@ -24,7 +26,7 @@ from shapely.strtree import STRtree
 
 from . import StopBuild
 
-SNAP = 1e-4          # metres; points closer than this in plan are one point
+SNAP = 1e-4          # metres; points closer than this in plan are one point, where a store is given no distance
 MIN_AREA = 1e-10     # square metres; smaller triangles are dropped
 RANK = {"derived": 0, "repair": 0, "hard": 1, "contour": 2, "spot": 3, "breakline": 4}
 MEASURED = {"contour", "spot", "breakline"}
@@ -85,15 +87,51 @@ def survey_gaps(store: "PointStore", max_edge: float):
     return inside
 
 
+def straight_runs(points, tol: float, fixed=None, level_tol: float | None = None) -> list[int]:
+    """Indices of the points of a line to keep when it goes into the terrain.
+
+    A point that lies within `tol` in plan of the straight line between its
+    neighbours adds nothing to the terrain but a triangle thinner than `tol`,
+    so it is left out. Every point left out since the last one kept has to
+    stay within `tol` of the line that replaces them, so a gentle curve is
+    never straightened bit by bit. The ends, and any point flagged in
+    `fixed` (one with a level of its own), are always kept. With `level_tol`
+    the points carry levels, and a point is left out only if its level is
+    also within `level_tol` of the line, so a fold in the ground is kept."""
+    def near(i: int, x0, y0, x1, y1, span2, z0, z1) -> bool:
+        x, y = points[i][0], points[i][1]
+        t = ((x - x0) * (x1 - x0) + (y - y0) * (y1 - y0)) / span2
+        if not 0.0 < t < 1.0 or abs((x1 - x0) * (y - y0) - (y1 - y0) * (x - x0)) >= tol * math.sqrt(span2):
+            return False
+        return level_tol is None or abs(points[i][2] - (z0 + t * (z1 - z0))) < level_tol
+
+    kept: list[int] = []
+    dropped: list[int] = []
+    for k, p in enumerate(points):
+        if kept and k + 1 < len(points) and not (fixed and fixed[k]):
+            (x0, y0), (x1, y1) = points[kept[-1]][:2], points[k + 1][:2]
+            span2 = (x1 - x0) ** 2 + (y1 - y0) ** 2
+            z0, z1 = (points[kept[-1]][2], points[k + 1][2]) if level_tol is not None else (0.0, 0.0)
+            if span2 > 0 and all(near(i, x0, y0, x1, y1, span2, z0, z1) for i in dropped + [k]):
+                dropped.append(k)
+                continue
+        kept.append(k)
+        dropped = []
+    return kept
+
+
 class PointStore:
     """Terrain points, de-duplicated in plan. A measured level beats a derived one."""
 
-    def __init__(self, level_match: float):
+    def __init__(self, level_match: float, snap: float = SNAP):
+        # `snap` is the contract's horizontal tolerance: two points the contract calls the same position
+        # are one terrain point, so no triangle is thinner than the tolerance at a corner
+        self.snap = snap
         self.x: list[float] = []
         self.y: list[float] = []
         self.z: list[float] = []
         self.kind: list[str] = []
-        self._index: dict[tuple[int, int], int] = {}
+        self._index: dict[tuple[int, int], list[int]] = {}
         self.level_match = level_match
         self.conflicts: list[dict] = []
 
@@ -101,20 +139,22 @@ class PointStore:
         return len(self.x)
 
     def add(self, x: float, y: float, z: float, kind: str) -> int:
-        key = (round(x / SNAP), round(y / SNAP))
-        i = self._index.get(key)
+        snap = self.snap
+        key = (round(x / snap), round(y / snap))
+        # The nearest point closer than the snap, in this snapping cell or one beside it, is the same
+        # point. Distance decides, not the cell: where the cells fall depends on the local origin, and
+        # the same survey must give the same terrain wherever its origin is. Two points closer than the
+        # snap each lie "on" any line that ends at the other, and such lines would divide one another
+        # for ever.
+        i, near = None, snap * snap
+        for cx in (key[0] - 1, key[0], key[0] + 1):
+            for cy in (key[1] - 1, key[1], key[1] + 1):
+                for j in self._index.get((cx, cy), ()):
+                    d2 = (self.x[j] - x) ** 2 + (self.y[j] - y) ** 2
+                    if d2 < near:
+                        i, near = j, d2
         if i is None:
-            # A point just across the edge of a snapping cell is still the same
-            # point. Two points closer than SNAP each lie "on" any line that
-            # ends at the other, and such lines would divide one another for ever.
-            near = SNAP * SNAP
-            for cx in (key[0] - 1, key[0], key[0] + 1):
-                for cy in (key[1] - 1, key[1], key[1] + 1):
-                    j = self._index.get((cx, cy))
-                    if j is not None and (self.x[j] - x) ** 2 + (self.y[j] - y) ** 2 < near:
-                        i, near = j, (self.x[j] - x) ** 2 + (self.y[j] - y) ** 2
-        if i is None:
-            self._index[key] = len(self.x)
+            self._index.setdefault(key, []).append(len(self.x))
             self.x.append(x), self.y.append(y), self.z.append(z), self.kind.append(kind)
             return len(self.x) - 1
         old = self.kind[i]
@@ -214,11 +254,11 @@ class Constraints:
                 return float(((x - a[si][0]) * d[0] + (y - a[si][1]) * d[1]) / (d @ d))
 
             # points lying on a segment
-            pi, si = tree.query(shapely.points(xy), predicate="dwithin", distance=SNAP)
+            pi, si = tree.query(shapely.points(xy), predicate="dwithin", distance=store.snap)
             for p, s in zip(pi.tolist(), si.tolist()):
                 if p in keys[s]:
                     continue
-                if min(np.hypot(*(xy[p] - a[s])), np.hypot(*(xy[p] - b[s]))) < SNAP:
+                if min(np.hypot(*(xy[p] - a[s])), np.hypot(*(xy[p] - b[s]))) < store.snap:
                     continue        # it is an end of the segment in all but name, not a point along it
                 t = param(s, xy[p][0], xy[p][1])
                 if 0.0 < t < 1.0:
@@ -281,7 +321,7 @@ class Constraints:
             for a, b in (keys[i] for i in np.nonzero(~np.isin(codes, edges))[0]):
                 if a in left_out or b in left_out:
                     given_up[(a, b)] = "omitted"
-                elif (store.x[a] - store.x[b]) ** 2 + (store.y[a] - store.y[b]) ** 2 < (4 * SNAP) ** 2:
+                elif (store.x[a] - store.x[b]) ** 2 + (store.y[a] - store.y[b]) ** 2 < (4 * store.snap) ** 2:
                     given_up[(a, b)] = "short"
                 elif rounds == max_rounds:
                     given_up[(a, b)] = "rounds"
@@ -431,9 +471,9 @@ class Tin:
             out.append((p[0], p[1], zp))
             d = np.array([q[0] - p[0], q[1] - p[1]])
             length = float(np.hypot(*d))
-            if length < SNAP:
+            if length < self.store.snap:
                 continue
-            eps = SNAP / length
+            eps = self.store.snap / length
             hits: list[tuple[float, float]] = []
             for e in self._edge_tree.query(shapely.LineString([p[:2], q[:2]]), predicate="intersects").tolist():
                 ia, ib = self._edges[e]
@@ -558,7 +598,7 @@ def repair_flats(tin: Tin, constraints: Constraints, neighbours: int, max_step: 
             slope = (beyond[1] - h) / (beyond[0] - d_own)
             estimate = h - float(np.clip(slope * d_own, -max_step, max_step))
             guessed = True
-        if estimate is None or d_own <= SNAP or abs(estimate - h) <= tol:
+        if estimate is None or d_own <= tin.store.snap or abs(estimate - h) <= tol:
             unresolved += 1
             continue
         new_points.append((float(c[0]), float(c[1]), float(estimate), guessed))
